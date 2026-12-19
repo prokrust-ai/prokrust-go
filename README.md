@@ -1,0 +1,84 @@
+# Prokrust for Go
+
+Run training and batch prediction against a Prokrust installation. The Go client uses Connect over HTTPS and scopes each request to one workspace. Requires Go 1.26 or newer.
+
+```sh
+go get github.com/prokrust-ai/prokrust-go
+```
+
+## Read workspace tables
+
+Supply the installation origin, a workspace namespace and a projected Kubernetes ServiceAccount token file. The account needs the corresponding Kubernetes RBAC permissions in that workspace.
+
+```go
+import prokrust "github.com/prokrust-ai/prokrust-go"
+
+client, err := prokrust.New(prokrust.Config{
+    Origin:    "https://prokrust.example.org",
+    Namespace: "analytics",
+    KSAToken:  prokrust.TokenFile("/var/run/secrets/kubernetes.io/serviceaccount/token"),
+})
+if err != nil {
+    return err
+}
+
+for table, err := range client.Tables.All(ctx, 25) {
+    if err != nil {
+        return err
+    }
+    fmt.Println(table.Name, table.Uid)
+}
+```
+
+The [complete table example](example_test.go) includes imports and a deadline. Reuse clients across goroutines. For another token source, supply a concurrency-safe `func(context.Context) (string, error)` that returns a short-lived ServiceAccount token for the installation's Kubernetes API server. The SDK reads it before every call, page and poll. Supply only the token, without a Bearer prefix. Kubernetes authenticates and authorizes it. The client has no browser login, cookie jar, kubeconfig discovery or redirect handling.
+
+## Train and preview predictions
+
+The [runnable workflow](examples/workflow/main.go) assumes a prepared Synthetic workspace with a Ready `predict-reading` query and a Ready `event-data` snapshot preparation. It creates `event-model` and `event-scores`, consumes compute and storage, and leaves both runs in place. Use a disposable workspace where those names are free.
+
+```sh
+export PROKRUST_URL=https://prokrust.example.org
+export PROKRUST_NAMESPACE=analytics
+export PROKRUST_TOKEN_FILE=/var/run/secrets/kubernetes.io/serviceaccount/token
+go run ./examples/workflow
+```
+
+The example prints both UIDs, reads the matching training report, and previews five rows from the first output file. For the 128-row Synthetic fixture expect `entity_key` and `prediction` columns. Scores and row order can vary.
+
+| Operation | Methods |
+| --- | --- |
+| Discover workspace settings | `GetNamespaceSetup`, `ListConnectorProviders` |
+| Check inputs | `GetPredictionQuery`, `GetSnapshotPreparation`, `Tables.Get` |
+| Read tables or runs | `Tables`, `Training` and `Prediction` each provide `List(ctx, size, token)` and lazy `All(ctx, size)` |
+| Submit and monitor | `Training` and `Prediction` each provide `Create(ctx, name, spec)`, `Get(ctx, name)` and `Wait(ctx, run)` |
+| Read artifacts | `Training.Report`, `Prediction.Files`, `Prediction.Preview` |
+
+Pass the CRD's complete `spec` as `map[string]any`. Keep string fields such as `seed` as strings. Use `json.Decoder.UseNumber` for caller-provided JSON. Protobuf Struct stores numbers as doubles, so integers outside ±9,007,199,254,740,991 are rejected. The report preserves its original `json.RawMessage`. Use `report.Decode(&dst)` to preserve untyped numbers as `json.Number`.
+
+### Errors and deadlines
+
+- Requests default to 30 seconds. Wait polls every two seconds until your context deadline or, without one, for 15 minutes. A local timeout or cancellation leaves the server job running. Inspect the returned resource on failure. Wait checks the UID and ignores stale status from previous generations.
+- Calls are single attempts. After an interrupted create, read the resource by name, check the intended spec and reconcile its UID before deciding whether to resubmit.
+- Use `connect.CodeOf(err)` for RPC errors and `errors.Is` for context errors and SDK sentinel errors. Restart an expired listing explicitly on `prokrust.ErrStalePage`.
+- For files and rows, pass the returned `NextOffset` or `NextRowOffset` while `HasMore` is true. Keep each file index together with its manifest digest. A non-advancing cursor returns `prokrust.ErrCursor`.
+
+## Protocol and development
+
+[Control v0.6.0-rc.5](https://github.com/prokrust-ai/control-proto/tree/v0.6.0-rc.5) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). These low-level packages are separate from the 15 supported RPC helpers. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
+
+The schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Development requires Buf 1.76.0, Python 3, curl, tar and a Go race-detector toolchain. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
+
+[Apache License 2.0](LICENSE) · [Notices](NOTICE)
+
+## Release channels
+
+Open a pull request from this repository’s `main` to `pre-release` for a
+candidate or to `release` for a stable version. Choose **Create a merge commit**.
+The shared workflow checks the merge and tags its second parent, the reviewed
+main commit. The first version is `v0.1.0-rc.1` or `v0.1.0`. Subsequent
+promotions follow the [shared version rules](https://github.com/prokrust-ai/github-workflows).
+
+The initial workflow pin tracks [control SDK support](https://github.com/prokrust-ai/github-workflows/pull/12).
+Before the first promotion, switch to the reviewed release of those workflows
+and complete release App and identity federation enrollment.
+The public Git tag also publishes the Go module.
