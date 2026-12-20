@@ -1,15 +1,17 @@
 # Prokrust for Go
 
-Run training and batch prediction against a Prokrust installation. The Go client uses Connect over HTTPS and scopes each request to one workspace. Requires Go 1.26 or newer.
+Run training and batch prediction against a Prokrust installation. The Go client uses Connect over HTTPS with a configured workspace and explicit installation scope for administrator reports. Requires Go 1.26 or newer.
 
 ## Install
 
-From your application's Go module, pin the release candidate and check the selected version.
+From your application's Go module, pin the stable release and check the selected version.
 
 ```sh
-go get github.com/prokrust-ai/prokrust-go@v0.1.0-rc.2
+go get github.com/prokrust-ai/prokrust-go@v0.2.0
 go list -m github.com/prokrust-ai/prokrust-go
 ```
+
+The examples below use the [v0.2.0 source tree](https://github.com/prokrust-ai/prokrust-go/tree/v0.2.0). Run the example commands from the repository root.
 
 ## Read workspace tables
 
@@ -39,7 +41,7 @@ The [complete table example](example_test.go) includes imports and a deadline. R
 
 ## Prepare inputs from scratch
 
-The [Synthetic example](examples/authoring/main.go) uses the SDK in this checkout. The published RC2 predates these methods. Choose a disposable workspace with Synthetic enabled, artifact access and a ServiceAccount allowed to create and read these resources. The example uses compute and storage and leaves all resources in place. Start with unused names.
+The [Synthetic example](examples/authoring/main.go) creates a connection, tables, graph, prediction query and snapshot preparation. Choose a disposable workspace with Synthetic enabled, artifact access and a ServiceAccount allowed to create and read these resources. The example uses compute and storage and leaves all resources in place. Start with unused names.
 
 ```sh
 export PROKRUST_URL=https://prokrust.example.org
@@ -80,7 +82,7 @@ Pass the CRD's complete `spec` as `map[string]any`. Keep string fields such as `
 
 ## Watch resources, read logs and verify files
 
-The [read-only stream example](examples/streams/main.go) uses this checkout. With the workspace variables above, set `PROKRUST_PREDICTION_RUN` to a successful run with retained logs and a published file up to 16 MiB. Run `go run ./examples/streams` to inspect the initial snapshot, count up to ten recent log lines and verify the first file without printing its contents.
+The [read-only stream example](examples/streams/main.go) inspects one run. With the workspace variables above, set `PROKRUST_PREDICTION_RUN` to a successful run with retained logs and a published file up to 16 MiB. Run `go run ./examples/streams` to inspect the initial snapshot, count up to ten recent log lines and verify the first file without printing its contents.
 
 Use `WatchTrainingRun(ctx, run)` with a resource from a previous read to enforce its UID. To start from a name, the first snapshot supplies the UID for all remaining events.
 
@@ -108,7 +110,7 @@ For `DownloadTableSnapshotFile` or `DownloadPredictionRunFile`, pass the resourc
 
 ## Update, cancel and review deletion
 
-Use this checkout for lifecycle methods. Pass a current resource from a read or watch. For a kind without a read helper, copy the identity from the same Kubernetes object.
+Pass a current resource from a read or watch. To use an existing Kubernetes read, copy all four fields from the same object.
 
 ```go
 target := &prokrust.Resource{
@@ -137,7 +139,7 @@ Calls never retry automatically. Preserve the same 8–64 character deletion req
 
 ## Inspect activities, snapshots and models
 
-Use this checkout and the same workspace settings. Run [the activity example](examples/activities) with `go run ./examples/activities` for a read-only summary of one graph. `ListActivities` accepts kind and display-state filters. Pass a root's exact `ResourceRef` to `GetActivity`. Planned steps and forbidden inventories can lack resource references. Check `Incomplete` and `UnavailableReason`. For `GetActivityExecution`, supply a SnapshotBuild, TrainingRun or PredictionRun reference and pin the returned `WorkflowRef` on later requests. Activity pages allow up to 200 nodes.
+With the same workspace settings, run [the activity example](examples/activities) with `go run ./examples/activities` for a read-only summary of one graph. `ListActivities` accepts kind and display-state filters. Pass a root's exact `ResourceRef` to `GetActivity`. Planned steps and forbidden inventories can lack resource references. Check `Incomplete` and `UnavailableReason`. For `GetActivityExecution`, supply a SnapshotBuild, TrainingRun or PredictionRun reference and pin the returned `WorkflowRef` on later requests. Activity pages allow up to 200 nodes.
 
 The top-level list methods return one page. For example, `client.ListTrainingStudies(ctx, 25, "")` starts a listing. Continue with `NextPageToken` until empty, keeping filters fixed. Never merge pages across an expired cursor. Resource pages allow up to 500 entries, default 100.
 
