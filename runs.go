@@ -20,7 +20,7 @@ var (
 	// ErrRunFailed means the current run reached Failed or Cancelled. Inspect its returned status.
 	ErrRunFailed = errors.New("run did not succeed")
 	// ErrDeleting means deletion is in progress.
-	ErrDeleting = errors.New("run is being deleted")
+	ErrDeleting = errors.New("resource is being deleted")
 )
 
 // Runs provides common operations for TrainingRun and PredictionRun resources.
@@ -33,6 +33,11 @@ type Runs struct {
 // Create submits the complete CRD spec once. On an uncertain outcome use Get to
 // reconcile the name and intended spec before attempting another write.
 func (r *Runs) Create(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+	return submit(ctx, r.create, r.namespace, name, spec, false)
+}
+
+// Only the advisory preview returns an unpersisted resource without a UID.
+func submit(ctx context.Context, method unary[api.CreateResourceRequest, Resource], namespace, name string, spec map[string]any, preview bool) (*Resource, error) {
 	if strings.TrimSpace(name) == "" {
 		return nil, ErrIdentity
 	}
@@ -58,14 +63,16 @@ func (r *Runs) Create(ctx context.Context, name string, spec map[string]any) (*R
 	if err != nil {
 		return nil, err
 	}
-	run, err := call(ctx, r.create, &api.CreateResourceRequest{Namespace: r.namespace, Name: name, Spec: payload})
+	resource, err := call(ctx, method, &api.CreateResourceRequest{Namespace: namespace, Name: name, Spec: payload})
 	if err != nil {
-		return nil, fmt.Errorf("create %s/%s: %w", r.namespace, name, err)
+		return nil, fmt.Errorf("submit %s/%s: %w", namespace, name, err)
 	}
-	if run.GetNamespace() != r.namespace || run.GetName() != name || run.GetUid() == "" {
-		return nil, fmt.Errorf("create %s/%s: %w", r.namespace, name, ErrIdentity)
+	uid := resource.GetUid()
+	if resource.GetNamespace() != namespace || resource.GetName() != name ||
+		(preview && uid != "") || (!preview && strings.TrimSpace(uid) == "") {
+		return nil, fmt.Errorf("submit %s/%s: %w", namespace, name, ErrIdentity)
 	}
-	return run, nil
+	return resource, nil
 }
 
 const maxSafeInteger = 1<<53 - 1

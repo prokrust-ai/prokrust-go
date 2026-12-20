@@ -37,6 +37,21 @@ for table, err := range client.Tables.All(ctx, 25) {
 
 The [complete table example](example_test.go) includes imports and a deadline. Reuse clients across goroutines. For another token source, supply a concurrency-safe `func(context.Context) (string, error)` that returns a short-lived ServiceAccount token for the installation's Kubernetes API server. The SDK reads it before every call, page and poll. Supply only the token, without a Bearer prefix. Kubernetes authenticates and authorizes it. The client has no browser login, cookie jar, kubeconfig discovery or redirect handling.
 
+## Prepare inputs from scratch
+
+The [Synthetic example](examples/authoring/main.go) uses the SDK in this checkout. The published RC2 predates these methods. Choose a disposable workspace with Synthetic enabled, artifact access and a ServiceAccount allowed to create and read these resources. The example uses compute and storage and leaves all resources in place. Start with unused names.
+
+```sh
+export PROKRUST_URL=https://prokrust.example.org
+export PROKRUST_NAMESPACE=analytics
+export PROKRUST_TOKEN_FILE=/var/run/secrets/kubernetes.io/serviceaccount/token
+go run ./examples/authoring
+```
+
+The example discovers the connection type and default selector, creates `fixture` and waits for `RuntimeReady`, `ArtifactAccessReady` and `AcceptingNewScans`. It probes the connection, browses and inspects the Events source, then creates `events`, `reference`, `event-graph` and `predict-reading`. It previews and creates the `event-data` snapshot preparation. Preview is advisory and has no UID. Each wait checks the created UID and current generation. The overall deadline is 30 minutes. On interruption inspect existing resources by name and UID before attempting another create.
+
+For other providers, get a `ConnectionType` from an enabled provider's connection form. Use its advertised schema for the spec and check its discovery capabilities. Pass raw UTF-8 JSON to `CreateSourceConnection`. Use the returned resource with the same type for discovery. `ProbeSourceConnection` and `InspectConnectorSource` return the original connector ProtoJSON. `BrowseConnectorSources` returns selectable entries with decoded selectors, opaque `NextPageToken` bytes and the complete `ResponseJSON`.
+
 ## Train and preview predictions
 
 The [runnable workflow](examples/workflow/main.go) assumes a prepared Synthetic workspace with a Ready `predict-reading` query and a Ready `event-data` snapshot preparation. It creates `event-model` and `event-scores`, consumes compute and storage, and leaves both runs in place. Use a disposable workspace where those names are free.
@@ -53,6 +68,9 @@ The example prints both UIDs, reads the matching training report, and previews f
 | Operation | Methods |
 | --- | --- |
 | Discover workspace settings | `GetNamespaceSetup`, `ListConnectorProviders` |
+| Manage input connections | `CreateSourceConnection`, `GetSourceConnection`, `ListSourceConnections` and lazy `AllSourceConnections` |
+| Define tables and graph | `CreateTable`, `CreateGraph`, `GetGraph` |
+| Define query and snapshot | `CreatePredictionQuery`, `PreviewSnapshotPreparation`, `CreateSnapshotPreparation` |
 | Check inputs | `GetPredictionQuery`, `GetSnapshotPreparation`, `Tables.Get` |
 | Read tables or runs | `Tables`, `Training` and `Prediction` each provide `List(ctx, size, token)` and lazy `All(ctx, size)` |
 | Submit and monitor | `Training` and `Prediction` each provide `Create(ctx, name, spec)`, `Get(ctx, name)` and `Wait(ctx, run)` |
@@ -69,7 +87,7 @@ Pass the CRD's complete `spec` as `map[string]any`. Keep string fields such as `
 
 ## Protocol and development
 
-[Control v0.6.0-rc.5](https://github.com/prokrust-ai/control-proto/tree/v0.6.0-rc.5) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). These low-level packages are separate from the 15 supported RPC helpers. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
+[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps 27 RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
 
 The schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
 
