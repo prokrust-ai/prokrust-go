@@ -63,21 +63,28 @@ func (r *Resources) List(ctx context.Context, size int32, token string) (*api.Li
 
 // All yields resources lazily, stopping at the first error or when the caller breaks.
 func (r *Resources) All(ctx context.Context, size int32) iter.Seq2[*Resource, error] {
+	return iterate(ctx, func(token string) ([]*Resource, string, error) {
+		page, err := r.List(ctx, size, token)
+		return page.GetResources(), page.GetNextPageToken(), err
+	})
+}
+
+func iterate(ctx context.Context, fetch func(string) ([]*Resource, string, error)) iter.Seq2[*Resource, error] {
 	return func(yield func(*Resource, error) bool) {
 		seen := make(map[string]bool)
 		token := ""
 		for {
-			page, err := r.List(ctx, size, token)
+			items, next, err := fetch(token)
 			if err != nil {
 				yield(nil, err)
 				return
 			}
-			token = page.NextPageToken
+			token = next
 			if seen[token] {
 				yield(nil, ErrCursor)
 				return
 			}
-			for _, obj := range page.Resources {
+			for _, obj := range items {
 				if err := ctx.Err(); err != nil {
 					yield(nil, err)
 					return
