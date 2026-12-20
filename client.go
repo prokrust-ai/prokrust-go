@@ -52,6 +52,7 @@ type Client struct {
 	token     KSATokenSource
 	catalog   rpc.CatalogServiceClient
 	providers rpc.ProviderCatalogServiceClient
+	licensing rpc.LicensingServiceClient
 
 	// Share the transport but apply the per-envelope cap only to streams.
 	streamCatalog    rpc.CatalogServiceClient
@@ -109,6 +110,7 @@ func New(cfg Config) (*Client, error) {
 		streamPrediction: rpc.NewPredictionServiceClient(httpClient, base, streamOptions...),
 		catalog:          catalog,
 		providers:        rpc.NewProviderCatalogServiceClient(httpClient, base, opts...),
+		licensing:        rpc.NewLicensingServiceClient(httpClient, base, opts...),
 		Tables:           &Resources{ns, catalog.GetTable, catalog.ListTables},
 		Training: &TrainingClient{
 			Runs:    &Runs{&Resources{ns, training.GetTrainingRun, training.ListTrainingRuns}, training.CreateTrainingRun, cfg.PollInterval},

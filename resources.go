@@ -42,7 +42,7 @@ func get(ctx context.Context, method unary[api.GetResourceRequest, Resource], ns
 		return nil, ErrIdentity
 	}
 	obj, err := call(ctx, method, &api.GetResourceRequest{Namespace: ns, Name: name})
-	if err == nil && (obj.GetNamespace() != ns || obj.GetName() != name || obj.GetUid() == "") {
+	if err == nil && (obj.GetNamespace() != ns || obj.GetName() != name || strings.TrimSpace(obj.GetUid()) == "") {
 		return nil, ErrIdentity
 	}
 	return obj, err
@@ -55,17 +55,39 @@ func (r *Resources) Get(ctx context.Context, name string) (*Resource, error) {
 
 // List fetches one page. Use size zero for the server default and an empty token to start.
 func (r *Resources) List(ctx context.Context, size int32, token string) (*api.ListResourcesResponse, error) {
+	return resourcePage(ctx, r.namespace, r.list, size, token)
+}
+
+func resourcePage(ctx context.Context, namespace string, method unary[api.ListResourcesRequest, api.ListResourcesResponse], size int32, token string) (*api.ListResourcesResponse, error) {
 	if size < 0 || size > 500 {
 		return nil, errors.New("page size must be 0..500")
 	}
-	page, err := call(ctx, r.list, &api.ListResourcesRequest{Namespace: r.namespace, PageSize: size, PageToken: token})
+	page, err := call(ctx, method, &api.ListResourcesRequest{Namespace: namespace, PageSize: size, PageToken: token})
 	if connect.CodeOf(err) == connect.CodeOutOfRange {
 		return nil, fmt.Errorf("%w: %w", ErrStalePage, err)
 	}
-	if err == nil && token != "" && page.NextPageToken == token {
-		return nil, ErrCursor
+	if err != nil {
+		return nil, err
 	}
-	return page, err
+	if size == 0 {
+		size = 100
+	}
+	if err := checkPage(token, page.NextPageToken, len(page.Resources), int(size)); err != nil {
+		return nil, err
+	}
+	for _, resource := range page.Resources {
+		if err := resourceIdentity(namespace, resource); err != nil {
+			return nil, err
+		}
+	}
+	return page, nil
+}
+
+func checkPage(token, next string, count, limit int) error {
+	if (next != "" && next == token) || count > limit {
+		return ErrCursor
+	}
+	return nil
 }
 
 // All yields resources lazily, stopping at the first error or when the caller breaks.

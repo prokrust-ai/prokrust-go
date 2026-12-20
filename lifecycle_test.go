@@ -40,7 +40,7 @@ type exchange struct {
 	status            int
 }
 
-func lifecycleClient(t *testing.T, expected ...exchange) *sdk.Client {
+func scriptedClient(t *testing.T, expected ...exchange) *sdk.Client {
 	t.Helper()
 	var calls atomic.Int32
 	t.Cleanup(func() {
@@ -86,7 +86,7 @@ func TestLifecycleUpdates(t *testing.T) {
 		"PredictionService/UpdateInferenceEndpoint": (*sdk.Client).UpdateInferenceEndpoint,
 	} {
 		t.Run(path, func(t *testing.T) {
-			c := lifecycleClient(t, exchange{path, req, changed(), 0})
+			c := scriptedClient(t, exchange{path, req, changed(), 0})
 			got, err := update(c, t.Context(), subject(), spec)
 			if err != nil || got.ResourceVersion != "reviewed/rv" {
 				t.Fatal(got, err)
@@ -104,7 +104,7 @@ func TestLifecycleCancel(t *testing.T) {
 		"PredictionService/CancelPredictionRun":    (*sdk.Client).CancelPredictionRun,
 	} {
 		t.Run(path, func(t *testing.T) {
-			c := lifecycleClient(t, exchange{path, current(), changed(), 0})
+			c := scriptedClient(t, exchange{path, current(), changed(), 0})
 			if _, err := cancel(c, t.Context(), subject()); err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestLifecycleOrdinaryDelete(t *testing.T) {
 		"PredictionService/DeleteInferenceEndpoint": (*sdk.Client).DeleteInferenceEndpoint,
 	} {
 		t.Run(path, func(t *testing.T) {
-			c := lifecycleClient(t, exchange{path, current(), payload{"resource": current(), "deletionRequested": true}, 0})
+			c := scriptedClient(t, exchange{path, current(), payload{"resource": current(), "deletionRequested": true}, 0})
 			if _, err := remove(c, t.Context(), subject()); err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestLifecycleTitleDispositionConnection(t *testing.T) {
 	req["title"] = ""
 	conn := current()
 	conn["type"] = payload{"kind": "SyntheticConnection", "apiVersion": "sources.prokrust.ai/v1beta1"}
-	c := lifecycleClient(t,
+	c := scriptedClient(t,
 		exchange{"CatalogService/SetResourceTitle", req, changed(), 0},
 		exchange{"CatalogService/CancelSnapshotBuild", current(), payload{"resource": changed(), "disposition": "CANCELLATION_DISPOSITION_TOO_LATE"}, 0},
 		exchange{"ProviderCatalogService/DeleteSourceConnection", conn, payload{"deletionRequested": true}, 0},
@@ -181,7 +181,7 @@ func TestLifecycleRetries(t *testing.T) {
 	prep["sequence"] = "2"
 	prep["failedBuildRefs"] = []any{payload{"name": "build-1", "uid": "build-uid", "ordinal": float64(1)}}
 	prep["resourceOverrides"] = payload{"$graph": resources}
-	c := lifecycleClient(t,
+	c := scriptedClient(t,
 		exchange{"CatalogService/RetrySnapshot", snapshot, build, 0},
 		exchange{"CatalogService/RetrySnapshot", snapshot, bad, 0},
 		exchange{"CatalogService/RetrySnapshotPreparation", prep, changed(), 0})
@@ -201,7 +201,7 @@ func TestLifecycleRetries(t *testing.T) {
 }
 
 func TestLifecyclePreconditions(t *testing.T) {
-	c := lifecycleClient(t)
+	c := scriptedClient(t)
 	for _, key := range []string{"uid", "namespace", "name", "version"} {
 		r := subject()
 		switch key {
@@ -250,7 +250,7 @@ func TestLifecyclePreconditions(t *testing.T) {
 func TestLifecycleFailures(t *testing.T) {
 	replaced := changed()
 	replaced["uid"] = "other"
-	c := lifecycleClient(t,
+	c := scriptedClient(t,
 		exchange{"TrainingService/CancelTrainingRun", current(), payload{"code": "aborted", "message": "stale"}, 409},
 		exchange{"TrainingService/CancelTrainingRun", current(), replaced, 0},
 		exchange{"CatalogService/DeleteTable", current(), payload{"resource": current()}, 0},
@@ -294,7 +294,7 @@ func TestLifecycleReviewedRemoval(t *testing.T) {
 			const id = "intent-123"
 			req := changed()
 			req[field] = payload{"requestId": id, "children": children}
-			c := lifecycleClient(t, reviewExchange(kind, field, children),
+			c := scriptedClient(t, reviewExchange(kind, field, children),
 				exchange{path, req, payload{"code": "unavailable"}, 503},
 				exchange{path, req, accepted(), 0})
 			review, err := c.ReviewDeletion(t.Context(), kind, subject())
@@ -353,7 +353,7 @@ func TestLifecycleBlockedCascades(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := reviewExchange("PredictionQuery", "queryCascade", []any{child})
 			change(e.response, e.response["queryCascade"].(payload))
-			c := lifecycleClient(t, e)
+			c := scriptedClient(t, e)
 			review, err := c.ReviewDeletion(t.Context(), "PredictionQuery", subject())
 			if err != nil {
 				t.Fatal(err)
@@ -376,7 +376,7 @@ func TestLifecycleStudyGuards(t *testing.T) {
 		if children[0].(payload)["name"] == "run" {
 			e.response["allowed"] = false
 		}
-		c := lifecycleClient(t, e)
+		c := scriptedClient(t, e)
 		review, err := c.ReviewDeletion(t.Context(), "TrainingStudy", subject())
 		if err != nil {
 			t.Fatal(err)
@@ -385,7 +385,7 @@ func TestLifecycleStudyGuards(t *testing.T) {
 			t.Error("accepted invalid study review")
 		}
 	}
-	c := lifecycleClient(t, reviewExchange("TrainingStudy", "studyChildren", []any{run}))
+	c := scriptedClient(t, reviewExchange("TrainingStudy", "studyChildren", []any{run}))
 	review, err := c.ReviewDeletion(t.Context(), "TrainingStudy", subject())
 	if err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func TestLifecycleStudyGuards(t *testing.T) {
 	if _, err := c.DeletePredictionQueryCascade(t.Context(), review, "intent-123"); err == nil {
 		t.Error("accepted wrong kind")
 	}
-	if _, err := lifecycleClient(t).DeleteTrainingStudyWithChildren(t.Context(), review, "intent-123"); err == nil {
+	if _, err := scriptedClient(t).DeleteTrainingStudyWithChildren(t.Context(), review, "intent-123"); err == nil {
 		t.Error("accepted different client")
 	}
 }

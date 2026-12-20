@@ -135,9 +135,52 @@ Calls never retry automatically. Preserve the same 8–64 character deletion req
 - `RetrySnapshot(ctx, "TableSnapshot", snapshot, requestID, prokrust.SnapshotRetryOptions{})` uses the snapshot UID and returns a SnapshotBuild. GraphSnapshot works too. Use 8–64 lowercase ASCII letters, digits or hyphens and preserve the ID, resources and placement for a replay.
 - `RetrySnapshotPreparation(ctx, preparation, command)` takes a `prokrust.PreparationRetry`. Supply a stable 8–64 byte `CommandID`, `Sequence` equal to observedCommandSequence plus one, and exact `FailedBuildRefs` copied from failed steps' lastBuildRef (name, UID and ordinal). Key optional `ResourceOverrides` by selected table alias or `$graph`. Replay only the identical command.
 
+## Inspect activities, snapshots and models
+
+Use this checkout and the same workspace settings. Run [the activity example](examples/activities) with `go run ./examples/activities` for a read-only summary of one graph. `ListActivities` accepts kind and display-state filters. Pass a root's exact `ResourceRef` to `GetActivity`. Planned steps and forbidden inventories can lack resource references. Check `Incomplete` and `UnavailableReason`. For `GetActivityExecution`, supply a SnapshotBuild, TrainingRun or PredictionRun reference and pin the returned `WorkflowRef` on later requests. Activity pages allow up to 200 nodes.
+
+The top-level list methods return one page. For example, `client.ListTrainingStudies(ctx, 25, "")` starts a listing. Continue with `NextPageToken` until empty, keeping filters fixed. Never merge pages across an expired cursor. Resource pages allow up to 500 entries, default 100.
+
+| Resources | Operations |
+| --- | --- |
+| TableSnapshot, GraphSnapshot, SnapshotBuild, TrainingStudy, InferenceEndpoint | Create, get and list. Pass the name and complete spec to create. |
+| Model | `ListModels`, `GetModel` and `GetModelReport`. The report identifies its producing training run. |
+| Graph, PredictionQuery, SnapshotPreparation | `ListGraphs`, `ListPredictionQueries`, `ListSnapshotPreparations` |
+| ArtifactStore, BallistaCluster, ProkrustPolicy | Get and create use the fixed name `default`. For example, `GetArtifactStore(ctx)` and `CreateArtifactStore(ctx, spec)`. |
+
+For history, use `ListSnapshotHistory(ctx, prokrust.SnapshotHistory{Kind: "TableSnapshot", ParentName: "events"})` for counts, or set `Size` to 1–100 for rows. GraphSnapshot also works. Use `OrphanedOnly: true` without a parent to find orphaned snapshots.
+
+`GetTableSnapshotProfile` reads full publication statistics. A nil count means unknown. Pass the manifest and file from `ListTableSnapshotFiles` to `PreviewTableSnapshot` with `prokrust.PreviewOptions{RowLimit: 5}`. Continue with `NextRowOffset` while `HasMore`. For `GetTableSnapshotConversionReport` use the manifest and zero-based report index. An empty manifest explicitly selects failed conversion reports. Check `Truncated` before interpreting display arrays.
+
+## Read training diagnostics
+
+```go
+target := prokrust.DiagnosticTarget{Kind: "TrainingRun", Resource: run}
+summary, err := client.GetTrainingDiagnosticsSummary(ctx, target, nil)
+if err != nil {
+    return err
+}
+if summary.AttemptUid != "" && summary.Availability == "Live" {
+    target.AttemptUID = summary.AttemptUid
+    events, err := client.GetTrainingDiagnosticEvents(ctx, target, 20, "")
+    if err != nil {
+        return err
+    }
+    fmt.Println(len(events.Events), events.Resync)
+}
+```
+
+Model diagnostics use the Model UID. For conditional refreshes pass the exact attempt and a `SummaryCondition` with the previous revision and state token. Reuse the previous full summary on `NotModified`. `GetTrainingMetricSeries` takes a `MetricQuery` with 1–8 descriptor keys, an epoch, step or elapsed axis and optional inclusive bounds. Preserve gaps and downsampling information.
+
+Cursors are bound to the credential, target, attempt and query. Continue with `Cursor` while `HasMore`. Events and metrics can retain a cursor for later polling. A rotated token can cause `Resync`. Discard cached history and start from a fresh summary. For `ExportTrainingDiagnostics`, collect JSON Lines pages from one revision only and discard partial output on resync or a revision change.
+
+## License reports
+
+Select `prokrust.NamespaceScope` or `prokrust.InstallationScope` explicitly. Only namespace scope sends the workspace namespace. Pass the `SnapshotId` from `GetLicenseStatus` to `ListLicenseWorkloads(ctx, scope, status.SnapshotId, 100, token)` on every page. On `Aborted` refresh status and restart. Inspect `Stale` and `CollectionSuccess` before interpreting usage. `GetLicenseActivation` is a read-only administrator request requiring installation scope. Keep DNS challenge values out of logs.
+
 ## Protocol and development
 
-[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps 80 RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
+[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps all 121 supported RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
 
 The schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
 
