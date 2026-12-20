@@ -7,11 +7,11 @@ Run training and batch prediction against a Prokrust installation. The Go client
 From your application's Go module, pin the stable release and check the selected version.
 
 ```sh
-go get github.com/prokrust-ai/prokrust-go@v0.2.0
+go get github.com/prokrust-ai/prokrust-go@v0.3.0
 go list -m github.com/prokrust-ai/prokrust-go
 ```
 
-The typed API below is on `main` and breaks compatibility with [v0.2.0](https://github.com/prokrust-ai/prokrust-go/tree/v0.2.0). Use `go get github.com/prokrust-ai/prokrust-go@main` to try it before the next release. Run the examples from the repository root.
+**Breaking change in v0.3.0.** Replace `map[string]any` resource specs and raw connector configuration bytes with types from the `model` package. Use `model.Decode` to edit a returned spec. The [v0.2.0 examples](https://github.com/prokrust-ai/prokrust-go/tree/v0.2.0) cover the earlier API. Run the examples from the repository root.
 
 ## Read workspace tables
 
