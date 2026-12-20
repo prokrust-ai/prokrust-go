@@ -41,6 +41,23 @@ func submit(ctx context.Context, method unary[api.CreateResourceRequest, Resourc
 	if strings.TrimSpace(name) == "" {
 		return nil, ErrIdentity
 	}
+	payload, err := specObject(spec)
+	if err != nil {
+		return nil, err
+	}
+	resource, err := call(ctx, method, &api.CreateResourceRequest{Namespace: namespace, Name: name, Spec: payload})
+	if err != nil {
+		return nil, fmt.Errorf("submit %s/%s: %w", namespace, name, err)
+	}
+	uid := resource.GetUid()
+	if resource.GetNamespace() != namespace || resource.GetName() != name ||
+		(preview && uid != "") || (!preview && strings.TrimSpace(uid) == "") {
+		return nil, fmt.Errorf("submit %s/%s: %w", namespace, name, ErrIdentity)
+	}
+	return resource, nil
+}
+
+func specObject(spec map[string]any) (*structpb.Struct, error) {
 	if spec == nil {
 		return nil, errors.New("a CRD spec object is required")
 	}
@@ -59,20 +76,7 @@ func submit(ctx context.Context, method unary[api.CreateResourceRequest, Resourc
 	if err := checkNumbers(fields); err != nil {
 		return nil, err
 	}
-	payload, err := structpb.NewStruct(fields)
-	if err != nil {
-		return nil, err
-	}
-	resource, err := call(ctx, method, &api.CreateResourceRequest{Namespace: namespace, Name: name, Spec: payload})
-	if err != nil {
-		return nil, fmt.Errorf("submit %s/%s: %w", namespace, name, err)
-	}
-	uid := resource.GetUid()
-	if resource.GetNamespace() != namespace || resource.GetName() != name ||
-		(preview && uid != "") || (!preview && strings.TrimSpace(uid) == "") {
-		return nil, fmt.Errorf("submit %s/%s: %w", namespace, name, ErrIdentity)
-	}
-	return resource, nil
+	return structpb.NewStruct(fields)
 }
 
 const maxSafeInteger = 1<<53 - 1

@@ -67,13 +67,6 @@ func receive[Req, Res any](ctx context.Context, c *Client, method serverStream[R
 	return ctx.Err()
 }
 
-func streamIdentity(ns string, r *Resource) error {
-	if r.GetNamespace() != ns || strings.TrimSpace(r.GetName()) == "" || strings.TrimSpace(r.GetUid()) == "" {
-		return ErrIdentity
-	}
-	return nil
-}
-
 func (c *Client) watch(ctx context.Context, resource *Resource, method serverStream[api.WatchResourceRequest, WatchEvent]) iter.Seq2[*WatchEvent, error] {
 	req := &api.WatchResourceRequest{Namespace: resource.GetNamespace(), Name: resource.GetName(), Uid: resource.GetUid()}
 	return func(yield func(*WatchEvent, error) bool) {
@@ -105,7 +98,7 @@ func (c *Client) watch(ctx context.Context, resource *Resource, method serverStr
 }
 
 func (c *Client) targets(ctx context.Context, kind string, r *Resource, method unary[api.ListLogTargetsRequest, api.ListLogTargetsResponse]) ([]LogTarget, error) {
-	if err := streamIdentity(c.namespace, r); err != nil {
+	if err := resourceIdentity(c.namespace, r); err != nil {
 		return nil, err
 	}
 	req := &api.ListLogTargetsRequest{Namespace: c.namespace, Name: r.Name, Uid: r.Uid}
@@ -126,7 +119,7 @@ func (c *Client) targets(ctx context.Context, kind string, r *Resource, method u
 
 func (c *Client) logs(ctx context.Context, kind string, r *Resource, target LogTarget, tailLines int64, follow bool, method serverStream[api.StreamLogsRequest, LogLine]) iter.Seq2[*LogLine, error] {
 	owner := logOwner{kind, c.namespace, r.GetName(), r.GetUid(), target.PodName, target.Container}
-	valid := streamIdentity(c.namespace, r) == nil && target.owner == owner
+	valid := resourceIdentity(c.namespace, r) == nil && target.owner == owner
 	return func(yield func(*LogLine, error) bool) {
 		if !valid {
 			yield(nil, ErrIdentity)
