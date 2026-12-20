@@ -11,6 +11,7 @@ import (
 	"time"
 
 	prokrust "github.com/prokrust-ai/prokrust-go"
+	"github.com/prokrust-ai/prokrust-go/model"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -47,21 +48,21 @@ func run() error {
 		}
 	}
 
-	source := map[string]any{"kind": "SnapshotPreparation", "name": preparation.Name}
-	resources := map[string]any{
-		"requests": map[string]string{"cpu": "250m", "memory": "512Mi", "ephemeral-storage": "512Mi"},
-		"limits":   map[string]string{"cpu": "500m", "memory": "2Gi", "ephemeral-storage": "2Gi"},
+	source := model.GraphSnapshotSource{Kind: "SnapshotPreparation", Name: preparation.Name}
+	resources := model.ResourceRequirements{
+		Requests: map[string]string{"cpu": "250m", "memory": "512Mi", "ephemeral-storage": "512Mi"},
+		Limits:   map[string]string{"cpu": "500m", "memory": "2Gi", "ephemeral-storage": "2Gi"},
 	}
-	train, err := c.Training.Create(ctx, "event-model", map[string]any{
-		"queryRef":            map[string]string{"name": query.Name},
-		"graphSnapshotSource": source,
-		"split":               map[string]any{"type": "HashRatio", "train": 0.7, "validation": 0.15, "test": 0.15},
-		"model": map[string]any{
-			"family": "HeteroCountTimeV2", "hiddenDimension": 4, "layers": 1, "fanout": []int{2},
-			"temporalStrategy": "Last", "validationMetric": "Mae", "dropout": 0,
-			"learningRate": 0.01, "batchSize": 16, "maxEpochs": 2, "earlyStoppingPatience": 1,
+	train, err := c.Training.Create(ctx, "event-model", model.TrainingRunSpec{
+		QueryRef:            model.TrainingRunQueryRef{Name: query.Name},
+		GraphSnapshotSource: source,
+		Split:               model.TrainingSplit{Type: "HashRatio", Train: .7, Validation: .15, Test: .15},
+		Model: model.TrainingModel{
+			Family: model.Ptr(model.TrainingModelFamilyHeteroCountTimeV2), HiddenDimension: 4, Layers: 1, Fanout: []int32{2},
+			TemporalStrategy: "Last", ValidationMetric: model.Ptr(model.TrainingModelValidationMetricMae), Dropout: 0,
+			LearningRate: .01, BatchSize: 16, MaxEpochs: 2, EarlyStoppingPatience: 1,
 		},
-		"seed": "42", "evaluationMode": "Full", "cpuWorkers": 1, "resources": resources,
+		Seed: "42", EvaluationMode: model.Ptr(model.TrainingRunEvaluationModeFull), CpuWorkers: model.Ptr(uint32(1)), Resources: resources,
 	})
 	if err != nil {
 		return err
@@ -80,10 +81,10 @@ func run() error {
 		return err
 	}
 	fmt.Println("Verified report for", report.TrainingRunUID, report.ReportDigest)
-	predict, err := c.Prediction.Create(ctx, "event-scores", map[string]any{
-		"modelSource":         map[string]string{"kind": "TrainingRun", "name": train.Name},
-		"graphSnapshotSource": source, "population": "AllEligible",
-		"output": map[string]any{"format": "Parquet", "partitionCount": 1}, "resources": resources,
+	predict, err := c.Prediction.Create(ctx, "event-scores", model.PredictionRunSpec{
+		ModelSource:         model.ModelSource{Kind: "TrainingRun", Name: train.Name},
+		GraphSnapshotSource: source, Population: model.Ptr(model.PredictionRunPopulationAllEligible),
+		Output: model.PredictionRunOutput{Format: "Parquet", PartitionCount: 1}, Resources: resources,
 	})
 	if err != nil {
 		return err

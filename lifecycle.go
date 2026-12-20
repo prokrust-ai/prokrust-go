@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	api "github.com/prokrust-ai/prokrust-go/gen/prokrust/api/v1alpha1"
+	"github.com/prokrust-ai/prokrust-go/model"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -44,7 +45,7 @@ func mutate[Req any, P interface {
 	return checkedResult(req, r)
 }
 
-func (c *Client) update(ctx context.Context, r *Resource, spec map[string]any, method unary[api.UpdateResourceRequest, Resource]) (*Resource, error) {
+func (c *Client) update(ctx context.Context, r *Resource, spec model.Model, method unary[api.UpdateResourceRequest, Resource]) (*Resource, error) {
 	if err := versioned(c.namespace, r); err != nil {
 		return nil, err
 	}
@@ -115,7 +116,7 @@ func (c *Client) CancelSnapshotBuild(ctx context.Context, r *Resource) (*CancelB
 
 // SnapshotRetryOptions selects optional resources and an administrator-defined placement template.
 type SnapshotRetryOptions struct {
-	Resources         map[string]any
+	Resources         *model.RetryResources
 	PlacementTemplate string
 }
 
@@ -166,7 +167,7 @@ type PreparationRetry struct {
 	CommandID         string
 	Sequence          uint64
 	FailedBuildRefs   []*BuildAttemptReference
-	ResourceOverrides map[string]map[string]any
+	ResourceOverrides map[string]model.RetryResources
 }
 
 // RetrySnapshotPreparation submits one explicit retry command for failed steps.
@@ -203,32 +204,32 @@ func (c *Client) RetrySnapshotPreparation(ctx context.Context, r *Resource, cmd 
 }
 
 // UpdateTable replaces the complete Table spec at the supplied version.
-func (c *Client) UpdateTable(ctx context.Context, r *Resource, spec map[string]any) (*Resource, error) {
+func (c *Client) UpdateTable(ctx context.Context, r *Resource, spec model.TableSpec) (*Resource, error) {
 	return c.update(ctx, r, spec, c.catalog.UpdateTable)
 }
 
 // UpdateGraph replaces the complete Graph spec at the supplied version.
-func (c *Client) UpdateGraph(ctx context.Context, r *Resource, spec map[string]any) (*Resource, error) {
+func (c *Client) UpdateGraph(ctx context.Context, r *Resource, spec model.GraphSpec) (*Resource, error) {
 	return c.update(ctx, r, spec, c.catalog.UpdateGraph)
 }
 
 // UpdatePredictionQuery replaces the complete PredictionQuery spec at the supplied version.
-func (c *Client) UpdatePredictionQuery(ctx context.Context, r *Resource, spec map[string]any) (*Resource, error) {
+func (c *Client) UpdatePredictionQuery(ctx context.Context, r *Resource, spec model.PredictionQuerySpec) (*Resource, error) {
 	return c.update(ctx, r, spec, c.catalog.UpdatePredictionQuery)
 }
 
 // UpdateBallistaCluster replaces the complete BallistaCluster spec at the supplied version.
-func (c *Client) UpdateBallistaCluster(ctx context.Context, r *Resource, spec map[string]any) (*Resource, error) {
+func (c *Client) UpdateBallistaCluster(ctx context.Context, r *Resource, spec model.BallistaClusterSpec) (*Resource, error) {
 	return c.update(ctx, r, spec, c.catalog.UpdateBallistaCluster)
 }
 
 // UpdateProkrustPolicy replaces the complete ProkrustPolicy spec at the supplied version.
-func (c *Client) UpdateProkrustPolicy(ctx context.Context, r *Resource, spec map[string]any) (*Resource, error) {
+func (c *Client) UpdateProkrustPolicy(ctx context.Context, r *Resource, spec model.ProkrustPolicySpec) (*Resource, error) {
 	return c.update(ctx, r, spec, c.catalog.UpdateProkrustPolicy)
 }
 
 // UpdateInferenceEndpoint replaces the complete InferenceEndpoint spec at the supplied version.
-func (c *Client) UpdateInferenceEndpoint(ctx context.Context, r *Resource, spec map[string]any) (*Resource, error) {
+func (c *Client) UpdateInferenceEndpoint(ctx context.Context, r *Resource, spec model.InferenceEndpointSpec) (*Resource, error) {
 	return c.update(ctx, r, spec, c.Prediction.service.UpdateInferenceEndpoint)
 }
 

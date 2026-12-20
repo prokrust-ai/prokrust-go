@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,9 @@ import (
 
 	sdk "github.com/prokrust-ai/prokrust-go"
 )
+
+//go:embed testdata/synthetic.json
+var fixture []byte
 
 func TestPrepareSyntheticHTTPS(t *testing.T) {
 	kind := map[string]any{"apiVersion": "sources.prokrust.ai/v1beta1", "kind": "SyntheticConnection"}

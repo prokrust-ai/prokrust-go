@@ -11,7 +11,7 @@ go get github.com/prokrust-ai/prokrust-go@v0.2.0
 go list -m github.com/prokrust-ai/prokrust-go
 ```
 
-The examples below use the [v0.2.0 source tree](https://github.com/prokrust-ai/prokrust-go/tree/v0.2.0). Run the example commands from the repository root.
+The typed API below is on `main` and breaks compatibility with [v0.2.0](https://github.com/prokrust-ai/prokrust-go/tree/v0.2.0). Use `go get github.com/prokrust-ai/prokrust-go@main` to try it before the next release. Run the examples from the repository root.
 
 ## Read workspace tables
 
@@ -39,6 +39,35 @@ for table, err := range client.Tables.All(ctx, 25) {
 
 The [complete table example](example_test.go) includes imports and a deadline. Reuse clients across goroutines. For another token source, supply a concurrency-safe `func(context.Context) (string, error)` that returns a short-lived ServiceAccount token for the installation's Kubernetes API server. The SDK reads it before every call, page and poll. Supply only the token, without a Bearer prefix. Kubernetes authenticates and authorizes it. The client has no browser login, cookie jar, kubeconfig discovery or redirect handling.
 
+## Author resources with Go types
+
+Import `"github.com/prokrust-ai/prokrust-go/model"`. Create, preview and update methods take the corresponding spec. The client validates nested fields and enums locally. Server admission still checks policies, references and cross-field rules.
+
+```go
+connection, err := client.CreateSourceConnection(ctx, "fixture", model.SyntheticConnectionSpec{
+    Seed: 42, Partitions: 2, RowsPerPartition: 64,
+})
+if err != nil { return err }
+
+table, err := client.CreateTable(ctx, "events", model.TableSpec{
+    Source: model.TableSource{
+        ConnectionName: connection.Name,
+        Selector: model.SyntheticSelector{Dataset: "events"},
+    },
+    Columns: []model.TableColumn{
+        {Name: "event_id", PhysicalType: "Utf8", SemanticType: "Id"},
+        {Name: "value", PhysicalType: "Float64", SemanticType: "Numerical", Feature: true},
+    },
+    PrimaryKey: "event_id", FeatureTimePolicy: "Static",
+})
+if err != nil { return err }
+spec, err := model.Decode[model.TableSpec](table)
+if err != nil { return err }
+fmt.Println(spec.PrimaryKey)
+```
+
+Wait for the connection to become usable before creating tables in a live workspace. See [the full walkthrough](examples/authoring/main.go) for readiness checks. Use `model.Ptr(value)` to set an optional scalar explicitly, including zero or false. The SDK derives the provider and version from each concrete connection or selector.
+
 ## Prepare inputs from scratch
 
 The [Synthetic example](examples/authoring/main.go) creates a connection, tables, graph, prediction query and snapshot preparation. Choose a disposable workspace with Synthetic enabled, artifact access and a ServiceAccount allowed to create and read these resources. The example uses compute and storage and leaves all resources in place. Start with unused names.
@@ -52,7 +81,7 @@ go run ./examples/authoring
 
 The example discovers the connection type and default selector, creates `fixture` and waits for `RuntimeReady`, `ArtifactAccessReady` and `AcceptingNewScans`. It probes the connection, browses and inspects the Events source, then creates `events`, `reference`, `event-graph` and `predict-reading`. It previews and creates the `event-data` snapshot preparation. Preview is advisory and has no UID. Each wait checks the created UID and current generation. The overall deadline is 30 minutes. On interruption inspect existing resources by name and UID before attempting another create.
 
-For other providers, get a `ConnectionType` from an enabled provider's connection form. Use its advertised schema for the spec and check its discovery capabilities. Pass raw UTF-8 JSON to `CreateSourceConnection`. Use the returned resource with the same type for discovery. `ProbeSourceConnection` and `InspectConnectorSource` return the original connector ProtoJSON. `BrowseConnectorSources` returns selectable entries with decoded selectors, opaque `NextPageToken` bytes and the complete `ResponseJSON`.
+Built-in models cover Synthetic, S3, GCS, BigQuery, Iceberg and Paimon. For example, use `model.S3ConnectionSpec`, `model.S3Connection()` and `model.S3Selector` for S3. Check the enabled provider and advertised capabilities first. Additional providers require generating matching models. `ProbeSourceConnection` and `InspectConnectorSource` return the original connector ProtoJSON. `BrowseConnectorSources` returns selectable entries with decoded selectors, opaque `NextPageToken` bytes and the complete `ResponseJSON`.
 
 ## Train and preview predictions
 
@@ -78,7 +107,7 @@ The example prints both UIDs, reads the matching training report, and previews f
 | Submit and monitor | `Training` and `Prediction` each provide `Create(ctx, name, spec)`, `Get(ctx, name)` and `Wait(ctx, run)` |
 | Read artifacts | `Training.Report`, `Prediction.Files`, `Prediction.Preview` |
 
-Pass the CRD's complete `spec` as `map[string]any`. Keep string fields such as `seed` as strings. Use `json.Decoder.UseNumber` for caller-provided JSON. Protobuf Struct stores numbers as doubles, so integers outside ±9,007,199,254,740,991 are rejected. The report preserves its original `json.RawMessage`. Use `report.Decode(&dst)` to preserve untyped numbers as `json.Number`.
+Pass a complete `model.TrainingRunSpec` or `model.PredictionRunSpec`. The training seed is a string. Protobuf Struct stores numbers as doubles, so integers outside ±9,007,199,254,740,991 are rejected. The report preserves its original `json.RawMessage`. Use `report.Decode(&dst)` to preserve untyped numbers as `json.Number`.
 
 ## Watch resources, read logs and verify files
 
@@ -123,7 +152,7 @@ if err != nil {
 fmt.Println(updated.ResourceVersion)
 ```
 
-Keep the opaque version string unchanged. On a conflict, read again, verify the UID and reconsider the change. Pass an explicit `""` to clear a title. Omitting a title change leaves it untouched. `UpdateTable`, `UpdateGraph`, `UpdatePredictionQuery`, `UpdateInferenceEndpoint`, `UpdateBallistaCluster` and `UpdateProkrustPolicy` replace the complete spec. Edit a copy from `current.Spec.AsMap()` and preserve every other field.
+Keep the opaque version string unchanged. On a conflict, read again, verify the UID and reconsider the change. Pass an explicit `""` to clear a title. Omitting a title change leaves it untouched. `UpdateTable`, `UpdateGraph`, `UpdatePredictionQuery`, `UpdateInferenceEndpoint`, `UpdateBallistaCluster` and `UpdateProkrustPolicy` replace the complete spec. Use `spec, err := model.Decode[model.TableSpec](current)` before editing and calling `client.UpdateTable(ctx, current, spec)`. Unknown fields fail decoding to prevent silent data loss.
 
 Use `CancelTrainingRun(ctx, run)` to request server cancellation. The same pattern covers training studies, prediction runs, both snapshot kinds and snapshot preparations. For `CancelSnapshotBuild`, inspect `Disposition` for `CancellationRequested`, `AlreadyTerminal` or `TooLate`.
 
@@ -184,7 +213,9 @@ Select `prokrust.NamespaceScope` or `prokrust.InstallationScope` explicitly. Onl
 
 [Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps all 121 supported RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
 
-The schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
+Resource types come from the public `prokrust-crds` 0.43.0 chart and its connector schemas. [scripts/extract_models.py](scripts/extract_models.py) pins source checksums. Refresh `scripts/models.json` with that script using Helm and PyYAML 6. Run `python3 -B scripts/generate_models.py` for offline generation.
+
+The control schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3.10+, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
 
 [Apache License 2.0](LICENSE) · [Notices](NOTICE)
 
