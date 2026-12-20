@@ -68,7 +68,7 @@ func (p *PredictionClient) Files(ctx context.Context, run *Resource, offset, siz
 }
 
 func artifactFiles(ctx context.Context, ns string, run *Resource, offset, size uint32, method unary[api.ListArtifactFilesRequest, api.ListArtifactFilesResponse]) (*api.ListArtifactFilesResponse, error) {
-	if err := streamIdentity(ns, run); err != nil {
+	if err := resourceIdentity(ns, run); err != nil {
 		return nil, err
 	}
 	if run.DeletionTimestamp != "" {

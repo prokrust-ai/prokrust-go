@@ -15,13 +15,20 @@ import (
 type Resource = api.Resource
 
 var (
-	// ErrIdentity indicates a missing or mismatched namespace, name or UID.
+	// ErrIdentity indicates a missing or mismatched namespace, name, UID or required version.
 	ErrIdentity = errors.New("resource identity missing or changed")
 	// ErrStalePage means the cursor expired. Restart the listing explicitly.
 	ErrStalePage = errors.New("listing expired, restart from the first page")
 	// ErrCursor indicates a repeated or non-advancing cursor.
 	ErrCursor = errors.New("listing did not advance")
 )
+
+func resourceIdentity(ns string, r *Resource) error {
+	if r.GetNamespace() != ns || strings.TrimSpace(r.GetName()) == "" || strings.TrimSpace(r.GetUid()) == "" {
+		return ErrIdentity
+	}
+	return nil
+}
 
 // Resources provides read access to one kind of resource.
 type Resources struct {

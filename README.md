@@ -106,9 +106,38 @@ For `DownloadTableSnapshotFile` or `DownloadPredictionRunFile`, pass the resourc
 - Use `connect.CodeOf(err)` for RPC errors and `errors.Is` for context errors and SDK sentinel errors. Restart an expired listing explicitly on `prokrust.ErrStalePage`.
 - For files and rows, pass the returned `NextOffset` or `NextRowOffset` while `HasMore` is true. Keep each file index together with its manifest digest. A non-advancing cursor returns `prokrust.ErrCursor`.
 
+## Update, cancel and review deletion
+
+Use this checkout for lifecycle methods. Pass a current resource from a read or watch. For a kind without a read helper, copy the identity from the same Kubernetes object.
+
+```go
+target := &prokrust.Resource{
+    Namespace: namespace, Name: name, Uid: uid, ResourceVersion: version,
+}
+updated, err := client.SetResourceTitle(ctx, "Model", target, "Forecast baseline")
+if err != nil {
+    return err
+}
+fmt.Println(updated.ResourceVersion)
+```
+
+Keep the opaque version string unchanged. On a conflict, read again, verify the UID and reconsider the change. Pass an explicit `""` to clear a title. Omitting a title change leaves it untouched. `UpdateTable`, `UpdateGraph`, `UpdatePredictionQuery`, `UpdateInferenceEndpoint`, `UpdateBallistaCluster` and `UpdateProkrustPolicy` replace the complete spec. Edit a copy from `current.Spec.AsMap()` and preserve every other field.
+
+Use `CancelTrainingRun(ctx, run)` to request server cancellation. The same pattern covers training studies, prediction runs, both snapshot kinds and snapshot preparations. For `CancelSnapshotBuild`, inspect `Disposition` for `CancellationRequested`, `AlreadyTerminal` or `TooLate`.
+
+Set `PROKRUST_QUERY` to an existing name and run [the read-only example](examples/lifecycle) with `go run ./examples/lifecycle`. `ReviewDeletion(ctx, "PredictionQuery", query)` resolves a name and UID to a fresh version. Inspect the decision, finalizers, retention, blockers and every child before deciding.
+
+- Ordinary `DeleteTrainingStudy` preserves child runs. `DeletePredictionQuery` requires no dependants. `DeleteSourceConnection` takes the registered connection type and the versioned connection. Acceptance can precede finalizer cleanup. Web API v0.41.0 blocks BallistaCluster and InferenceEndpoint deletion pending drain support.
+- Only `DeleteTrainingStudyWithChildren(ctx, review, requestID)` and `DeletePredictionQueryCascade(ctx, review, requestID)` request child removal. Use the unchanged review on the same client. They require known permissions, explicit nested approval and the full inventory of 1–16 study runs or 1–512 query children. Query cascade permission is independent of ordinary `Allowed`. A changed inventory requires another review.
+
+Calls never retry automatically. Preserve the same 8–64 character deletion request ID and review when recovering an uncertain outcome. For a new intent choose a fresh ID.
+
+- `RetrySnapshot(ctx, "TableSnapshot", snapshot, requestID, prokrust.SnapshotRetryOptions{})` uses the snapshot UID and returns a SnapshotBuild. GraphSnapshot works too. Use 8–64 lowercase ASCII letters, digits or hyphens and preserve the ID, resources and placement for a replay.
+- `RetrySnapshotPreparation(ctx, preparation, command)` takes a `prokrust.PreparationRetry`. Supply a stable 8–64 byte `CommandID`, `Sequence` equal to observedCommandSequence plus one, and exact `FailedBuildRefs` copied from failed steps' lastBuildRef (name, UID and ordinal). Key optional `ResourceOverrides` by selected table alias or `$graph`. Replay only the identical command.
+
 ## Protocol and development
 
-[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps 47 RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
+[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps 80 RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
 
 The schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
 

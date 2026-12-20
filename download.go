@@ -36,7 +36,7 @@ func (c *Client) DownloadPredictionRunFile(ctx context.Context, run *Resource, m
 }
 
 func (c *Client) download(ctx context.Context, r *Resource, manifest string, file *ArtifactFile, method serverStream[api.DownloadArtifactFileRequest, api.DownloadArtifactFileResponse]) ([]byte, error) {
-	if err := streamIdentity(c.namespace, r); err != nil {
+	if err := resourceIdentity(c.namespace, r); err != nil {
 		return nil, err
 	}
 	if r.DeletionTimestamp != "" {
