@@ -36,7 +36,7 @@ type Config struct {
 	// Optional client for custom trust roots or transport settings. Cookies and
 	// redirect policies are ignored. The transport must not retry writes.
 	HTTPClient *http.Client
-	// RequestTimeout bounds a single RPC (default 30 seconds).
+	// RequestTimeout bounds a unary RPC (default 30 seconds).
 	RequestTimeout time.Duration
 	// PollInterval sets the delay between Get calls in Wait (default two seconds).
 	PollInterval time.Duration
@@ -49,8 +49,14 @@ type Client struct {
 	Prediction *PredictionClient
 
 	namespace string
+	token     KSATokenSource
 	catalog   rpc.CatalogServiceClient
 	providers rpc.ProviderCatalogServiceClient
+
+	// Share the transport but apply the per-envelope cap only to streams.
+	streamCatalog    rpc.CatalogServiceClient
+	streamTraining   rpc.TrainingServiceClient
+	streamPrediction rpc.PredictionServiceClient
 }
 
 // ErrToken means the configured ServiceAccount token is missing or unreadable.
@@ -93,12 +99,17 @@ func New(cfg Config) (*Client, error) {
 	catalog := rpc.NewCatalogServiceClient(httpClient, base, opts...)
 	training := rpc.NewTrainingServiceClient(httpClient, base, opts...)
 	prediction := rpc.NewPredictionServiceClient(httpClient, base, opts...)
+	streamOptions := []connect.ClientOption{connect.WithProtoJSON(), connect.WithReadMaxBytes(4 << 20)}
 	ns := cfg.Namespace
 	return &Client{
-		namespace: ns,
-		catalog:   catalog,
-		providers: rpc.NewProviderCatalogServiceClient(httpClient, base, opts...),
-		Tables:    &Resources{ns, catalog.GetTable, catalog.ListTables},
+		namespace:        ns,
+		token:            cfg.KSAToken,
+		streamCatalog:    rpc.NewCatalogServiceClient(httpClient, base, streamOptions...),
+		streamTraining:   rpc.NewTrainingServiceClient(httpClient, base, streamOptions...),
+		streamPrediction: rpc.NewPredictionServiceClient(httpClient, base, streamOptions...),
+		catalog:          catalog,
+		providers:        rpc.NewProviderCatalogServiceClient(httpClient, base, opts...),
+		Tables:           &Resources{ns, catalog.GetTable, catalog.ListTables},
 		Training: &TrainingClient{
 			Runs:    &Runs{&Resources{ns, training.GetTrainingRun, training.ListTrainingRuns}, training.CreateTrainingRun, cfg.PollInterval},
 			service: training,
@@ -110,29 +121,41 @@ func New(cfg Config) (*Client, error) {
 	}, nil
 }
 
+func credential(ctx context.Context, source KSATokenSource) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	token, err := source(ctx)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	token = strings.TrimSpace(token)
+	if err != nil || token == "" || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+		// A callback error may contain sensitive material.
+		return "", ErrToken
+	}
+	return token, nil
+}
+
+func safeError(err error, token string) error {
+	if err != nil && strings.Contains(err.Error(), token) {
+		return connect.NewError(connect.CodeOf(err), errors.New("server or transport error contained a credential"))
+	}
+	return err
+}
+
 func authorize(source KSATokenSource, timeout time.Duration) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			if err := ctx.Err(); err != nil {
+			token, err := credential(ctx, source)
+			if err != nil {
 				return nil, err
-			}
-			token, err := source(ctx)
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			token = strings.TrimSpace(token)
-			if err != nil || token == "" || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
-				// A callback error may contain sensitive material.
-				return nil, ErrToken
 			}
 			req.Header().Set("Authorization", "Bearer "+token)
 			resp, err := next(ctx, req)
-			if err != nil && strings.Contains(err.Error(), token) {
-				return nil, connect.NewError(connect.CodeOf(err), errors.New("server or transport error contained a credential"))
-			}
-			return resp, err
+			return resp, safeError(err, token)
 		}
 	}
 }

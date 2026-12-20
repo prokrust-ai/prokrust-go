@@ -64,14 +64,21 @@ func (t *TrainingClient) Report(ctx context.Context, run *Resource) (*Report, er
 // Files returns one manifest page. Start at offset zero and, while HasMore,
 // supply NextOffset. Keep the ManifestDigest with each corresponding file index.
 func (p *PredictionClient) Files(ctx context.Context, run *Resource, offset, size uint32) (*api.ListArtifactFilesResponse, error) {
-	if err := p.validate(run); err != nil {
+	return artifactFiles(ctx, p.namespace, run, offset, size, p.service.ListPredictionRunFiles)
+}
+
+func artifactFiles(ctx context.Context, ns string, run *Resource, offset, size uint32, method unary[api.ListArtifactFilesRequest, api.ListArtifactFilesResponse]) (*api.ListArtifactFilesResponse, error) {
+	if err := streamIdentity(ns, run); err != nil {
 		return nil, err
+	}
+	if run.DeletionTimestamp != "" {
+		return nil, ErrDeleting
 	}
 	if size > 100 {
 		return nil, errors.New("file page size must be 0..100")
 	}
-	res, err := call(ctx, p.service.ListPredictionRunFiles, &api.ListArtifactFilesRequest{
-		Namespace: p.namespace, Name: run.Name, Uid: run.Uid, Offset: offset, PageSize: size,
+	res, err := call(ctx, method, &api.ListArtifactFilesRequest{
+		Namespace: ns, Name: run.Name, Uid: run.Uid, Offset: offset, PageSize: size,
 	})
 	if err != nil {
 		return nil, err
