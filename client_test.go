@@ -83,7 +83,7 @@ func (s *tableService) ListTables(_ context.Context, req *connect.Request[api.Li
 		req.Msg.Namespace != "team" || req.Msg.PageSize != 1 || req.Header().Get("Cookie") != "" {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("bad credentials or workspace"))
 	}
-	page := &api.ListResourcesResponse{Resources: []*api.Resource{{Name: fmt.Sprintf("row-%d", n)}}}
+	page := &api.ListResourcesResponse{Resources: []*api.Resource{{Namespace: "team", Name: fmt.Sprintf("row-%d", n), Uid: fmt.Sprintf("uid-%d", n)}}}
 	if n == 1 {
 		page.NextPageToken = "opaque+token=/=="
 		if err := os.WriteFile(s.tokenPath, []byte("projected-2\n"), 0600); err != nil {

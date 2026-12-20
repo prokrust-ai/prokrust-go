@@ -51,6 +51,10 @@ func (t *TrainingClient) Report(ctx context.Context, run *Resource) (*Report, er
 	if res.TrainingRunUid != run.Uid {
 		return nil, ErrIdentity
 	}
+	return decodeReport(res)
+}
+
+func decodeReport(res *api.TrainingReportResponse) (*Report, error) {
 	raw := json.RawMessage(res.ReportJson)
 	if !json.Valid(raw) {
 		return nil, errors.New("invalid training report JSON")
