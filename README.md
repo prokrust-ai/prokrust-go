@@ -78,16 +78,37 @@ The example prints both UIDs, reads the matching training report, and previews f
 
 Pass the CRD's complete `spec` as `map[string]any`. Keep string fields such as `seed` as strings. Use `json.Decoder.UseNumber` for caller-provided JSON. Protobuf Struct stores numbers as doubles, so integers outside ±9,007,199,254,740,991 are rejected. The report preserves its original `json.RawMessage`. Use `report.Decode(&dst)` to preserve untyped numbers as `json.Number`.
 
+## Watch resources, read logs and verify files
+
+The [read-only stream example](examples/streams/main.go) uses this checkout. With the workspace variables above, set `PROKRUST_PREDICTION_RUN` to a successful run with retained logs and a published file up to 16 MiB. Run `go run ./examples/streams` to inspect the initial snapshot, count up to ten recent log lines and verify the first file without printing its contents.
+
+Use `WatchTrainingRun(ctx, run)` with a resource from a previous read to enforce its UID. To start from a name, the first snapshot supplies the UID for all remaining events.
+
+```go
+for event, err := range client.WatchTableSnapshotByName(ctx, "events-snapshot") {
+    if err != nil {
+        return err
+    }
+    fmt.Println(event.Type, event.Resource.Uid)
+}
+```
+
+Each watch also has a `ByName` variant. Watch methods exist for `TrainingRun`, `TrainingStudy`, `PredictionRun`, `InferenceEndpoint`, `TableSnapshot`, `GraphSnapshot` and `SnapshotBuild`. All except studies and endpoints support matching log methods. Pass a target from `ListTrainingRunLogTargets(ctx, run)` unchanged to `StreamTrainingRunLogs(ctx, run, target, 100, true)` for the last 100 lines and live updates. Zero starts at the beginning. The maximum tail is 10,000 lines.
+
+The iterators open on first use and read a fresh KSA token. They allow 15 minutes per stream and 4 MiB per message. Use a shorter context deadline when needed. Breaking the loop closes the stream. Consume to the end to see late errors. Nothing reconnects automatically. Reopen a watch with the last resource to retain the UID and expect another snapshot. Reopening logs can repeat or skip lines.
+
+For `DownloadTableSnapshotFile` or `DownloadPredictionRunFile`, pass the resource, manifest digest and file from the same `ListTableSnapshotFiles` or `Prediction.Files` page. Downloads buffer one file for up to five minutes. Both require matching file metadata, contiguous chunks no larger than 64 KiB, the declared size, SHA-256 and a clean end before returning bytes. Errors return no partial data.
+
 ### Errors and deadlines
 
-- Requests default to 30 seconds. Wait polls every two seconds until your context deadline or, without one, for 15 minutes. A local timeout or cancellation leaves the server job running. Inspect the returned resource on failure. Wait checks the UID and ignores stale status from previous generations.
+- Unary requests default to 30 seconds. Wait polls every two seconds until your context deadline or, without one, for 15 minutes. A local timeout or cancellation leaves the server job running. Inspect the returned resource on failure. Wait checks the UID and ignores stale status from previous generations.
 - Calls are single attempts. After an interrupted create, read the resource by name, check the intended spec and reconcile its UID before deciding whether to resubmit.
 - Use `connect.CodeOf(err)` for RPC errors and `errors.Is` for context errors and SDK sentinel errors. Restart an expired listing explicitly on `prokrust.ErrStalePage`.
 - For files and rows, pass the returned `NextOffset` or `NextRowOffset` while `HasMore` is true. Keep each file index together with its manifest digest. A non-advancing cursor returns `prokrust.ErrCursor`.
 
 ## Protocol and development
 
-[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps 27 RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
+[Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps 47 RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
 
 The schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
 
