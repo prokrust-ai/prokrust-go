@@ -7,7 +7,7 @@ Run training and batch prediction against a Prokrust installation. The Go client
 From your application's Go module, pin the stable release and check the selected version.
 
 ```sh
-go get github.com/prokrust-ai/prokrust-go@v0.3.0
+go get github.com/prokrust-ai/prokrust-go@v0.4.0
 go list -m github.com/prokrust-ai/prokrust-go
 ```
 
@@ -43,22 +43,35 @@ The [complete table example](example_test.go) includes imports and a deadline. R
 
 Import `"github.com/prokrust-ai/prokrust-go/model"`. Create, preview and update methods take the corresponding spec. The client validates nested fields and enums locally. Server admission still checks policies, references and cross-field rules.
 
+Read a file from the [public UCI Online Retail dataset](https://github.com/prokrust-ai/datasets/tree/e78434217f72860a6c3c2ba698de0693d5b42c9a/uci-retail/v1). Ask your operator to enable GitHub v1.1.1. Use a new connection name in your workspace.
+
 ```go
-connection, err := client.CreateSourceConnection(ctx, "fixture", model.SyntheticConnectionSpec{
-    Seed: 42, Partitions: 2, RowsPerPartition: 64,
+connection, err := client.CreateSourceConnection(ctx, "uci-retail-github", model.GitHubConnectionSpec{
+    Repository: "prokrust-ai/datasets",
+    Commit: "e78434217f72860a6c3c2ba698de0693d5b42c9a",
+    Files: []model.GitHubConnectionFile{{
+        Path: "uci-retail/v1/customers.parquet",
+        Bytes: 68691,
+        Sha256: "67b73d2605c5737b04d4c9a78683004bfecd404265f89ac00ad5f82392a45201",
+    }},
 })
 if err != nil { return err }
+```
 
-table, err := client.CreateTable(ctx, "events", model.TableSpec{
+Wait for the connection to become usable. Check the runtime and artifact access conditions, then create a table.
+
+```go
+table, err := client.CreateTable(ctx, "customers", model.TableSpec{
     Source: model.TableSource{
         ConnectionName: connection.Name,
-        Selector: model.SyntheticSelector{Dataset: "events"},
+        Selector: model.GitHubSelector{Path: "uci-retail/v1/customers.parquet"},
     },
     Columns: []model.TableColumn{
-        {Name: "event_id", PhysicalType: "Utf8", SemanticType: "Id"},
-        {Name: "value", PhysicalType: "Float64", SemanticType: "Numerical", Feature: true},
+        {Name: "id", PhysicalType: "Int64", SemanticType: "Id"},
+        {Name: "created_at", PhysicalType: "TimestampNanosecondUtc", SemanticType: "Timestamp"},
+        {Name: "country", PhysicalType: "Utf8", SemanticType: "Categorical", Feature: true},
     },
-    PrimaryKey: "event_id", FeatureTimePolicy: "Static",
+    PrimaryKey: "id", EventTime: model.Ptr("created_at"), FeatureTimePolicy: "RowEventTime",
 })
 if err != nil { return err }
 spec, err := model.Decode[model.TableSpec](table)
@@ -66,7 +79,7 @@ if err != nil { return err }
 fmt.Println(spec.PrimaryKey)
 ```
 
-Wait for the connection to become usable before creating tables in a live workspace. See [the full walkthrough](examples/authoring/main.go) for readiness checks. Use `model.Ptr(value)` to set an optional scalar explicitly, including zero or false. The SDK derives the provider and version from each concrete connection or selector.
+Use `model.Ptr(value)` to set an optional scalar explicitly, including zero or false. The SDK derives the provider and version from each concrete connection or selector. Use a Secret reference for a private repository. Keep credentials out of the spec.
 
 ## Prepare inputs from scratch
 
@@ -81,7 +94,7 @@ go run ./examples/authoring
 
 The example discovers the connection type and default selector, creates `fixture` and waits for `RuntimeReady`, `ArtifactAccessReady` and `AcceptingNewScans`. It probes the connection, browses and inspects the Events source, then creates `events`, `reference`, `event-graph` and `predict-reading`. It previews and creates the `event-data` snapshot preparation. Preview is advisory and has no UID. Each wait checks the created UID and current generation. The overall deadline is 30 minutes. On interruption inspect existing resources by name and UID before attempting another create.
 
-Built-in models cover Synthetic, S3, GCS, BigQuery, Iceberg and Paimon. For example, use `model.S3ConnectionSpec`, `model.S3Connection()` and `model.S3Selector` for S3. Check the enabled provider and advertised capabilities first. Additional providers require generating matching models. `ProbeSourceConnection` and `InspectConnectorSource` return the original connector ProtoJSON. `BrowseConnectorSources` returns selectable entries with decoded selectors, opaque `NextPageToken` bytes and the complete `ResponseJSON`.
+The SDK covers GitHub, Azure Data Lake Storage Gen2 (Adls), Databricks, PostgreSQL (Postgres), Amazon Redshift, Snowflake, Synthetic, S3, GCS, BigQuery, Iceberg and Paimon. For example, use `model.S3ConnectionSpec`, `model.S3Connection()` and `model.S3Selector` for S3. Check the enabled provider and advertised capabilities first. Additional providers require generating matching models. `ProbeSourceConnection` and `InspectConnectorSource` return the original connector ProtoJSON. `BrowseConnectorSources` returns selectable entries with decoded selectors, opaque `NextPageToken` bytes and the complete `ResponseJSON`.
 
 ## Train and preview predictions
 
@@ -213,7 +226,7 @@ Select `prokrust.NamespaceScope` or `prokrust.InstallationScope` explicitly. Onl
 
 [Control v0.6.0](https://github.com/prokrust-ai/control-proto/tree/v0.6.0) supplies the [generated messages](gen/prokrust/api/v1alpha1) and [Connect clients](gen/prokrust/api/v1alpha1/apiv1alpha1connect). The SDK wraps all 121 supported RPCs. Callers using generated clients directly must supply their own HTTPS and ServiceAccount authentication. The schema includes 18 compatibility methods that return `unimplemented`. Use ProviderCatalogService for connection operations and source inspection. Live table samples require TableProfileService in the separate connector protocol.
 
-Resource types come from the public `prokrust-crds` 0.43.0 chart and its connector schemas. [scripts/extract_models.py](scripts/extract_models.py) pins source checksums. Refresh `scripts/models.json` with that script using Helm and PyYAML 6. Run `python3 -B scripts/generate_models.py` for offline generation.
+Resource types come from the public `prokrust-crds` 0.43.0 chart, its six bundled providers, GitHub 1.1.1 and the five standalone database, warehouse and lake providers at 1.0.0. [scripts/extract_models.py](scripts/extract_models.py) pins source checksums. Refresh `scripts/models.json` with that script using Helm and PyYAML 6. Run `python3 -B scripts/generate_models.py` for offline generation.
 
 The control schema sources are pinned in [sdk.lock.json](sdk.lock.json) and generator versions in [go.mod](go.mod). To update, change the pin, run `./scripts/generate.sh`, review generated changes and run `./scripts/check.sh`. Use Go 1.27.5 for regeneration and CI checks. Go versions can format generated examples differently. Development also requires Buf 1.76.0, Python 3.10+, curl, tar and race detector support. Checks download the pinned public schema, verify regeneration, format and dependencies, run vet and test against local TLS servers. No cluster or real credentials are required.
 
