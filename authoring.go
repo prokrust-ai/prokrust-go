@@ -12,15 +12,16 @@ import (
 
 	"connectrpc.com/connect"
 	api "github.com/prokrust-ai/prokrust-go/gen/prokrust/api/v1alpha1"
+	"github.com/prokrust-ai/prokrust-go/model"
 )
 
 // CreateTable submits a Table spec including a connection reference and a versioned source selector.
-func (c *Client) CreateTable(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateTable(ctx context.Context, name string, spec model.TableSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateTable, c.namespace, name, spec, false)
 }
 
 // CreateGraph submits a Graph spec in this workspace.
-func (c *Client) CreateGraph(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateGraph(ctx context.Context, name string, spec model.GraphSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateGraph, c.namespace, name, spec, false)
 }
 
@@ -30,38 +31,31 @@ func (c *Client) GetGraph(ctx context.Context, name string) (*Resource, error) {
 }
 
 // CreatePredictionQuery submits a PredictionQuery spec for a graph.
-func (c *Client) CreatePredictionQuery(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreatePredictionQuery(ctx context.Context, name string, spec model.PredictionQuerySpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreatePredictionQuery, c.namespace, name, spec, false)
 }
 
 // PreviewSnapshotPreparation returns an advisory resource without a UID. It
 // does not persist a preparation, bind its inputs or reserve resources.
-func (c *Client) PreviewSnapshotPreparation(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) PreviewSnapshotPreparation(ctx context.Context, name string, spec model.SnapshotPreparationSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.PreviewSnapshotPreparation, c.namespace, name, spec, true)
 }
 
 // CreateSnapshotPreparation submits a preparation for asynchronous reconciliation.
-func (c *Client) CreateSnapshotPreparation(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateSnapshotPreparation(ctx context.Context, name string, spec model.SnapshotPreparationSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateSnapshotPreparation, c.namespace, name, spec, false)
 }
 
 // ConnectionType identifies a registered connection from ListConnectorProviders.
 type ConnectionType = api.ConnectionType
 
-// SourceSelector carries the provider's original UTF-8 JSON bytes. Browse
-// returns these as canonicalJson. Inspect and nested browse use configJson.
-type SourceSelector struct {
-	SchemaVersion string `json:"schemaVersion"`
-	ConfigJSON    []byte `json:"canonicalJson"`
-}
-
 // SourceEntry describes a source. A selectable entry can also have children.
 type SourceEntry struct {
-	DisplayName       string          `json:"displayName"`
-	Category          string          `json:"category"`
-	Selector          *SourceSelector `json:"selector"`
-	Selectable        bool            `json:"selectable"`
-	CanBrowseChildren *bool           `json:"canBrowseChildren"`
+	DisplayName       string         `json:"displayName"`
+	Category          string         `json:"category"`
+	Selector          model.Selector `json:"-"`
+	Selectable        bool           `json:"selectable"`
+	CanBrowseChildren *bool          `json:"canBrowseChildren"`
 }
 
 // SourcePage includes the original connector ProtoJSON for usage and extension fields.
@@ -80,11 +74,16 @@ func validJSON(data []byte) bool {
 	return utf8.Valid(data) && json.Valid(data) && bytes.TrimSpace(data)[0] == '{'
 }
 
-func (s *SourceSelector) input() (*api.SourceSelector, error) {
-	if s == nil || strings.TrimSpace(s.SchemaVersion) == "" || len(s.ConfigJSON) > selectorLimit || !validJSON(s.ConfigJSON) {
-		return nil, errors.New("expected a selector version and a UTF-8 JSON object up to 64 KiB")
+func selectorInput(kind *ConnectionType, selector model.Selector) (*api.SourceSelector, error) {
+	data, err := model.Marshal(selector)
+	if err != nil {
+		return nil, err
 	}
-	return &api.SourceSelector{SchemaVersion: s.SchemaVersion, ConfigJson: s.ConfigJSON}, nil
+	expected := selector.ConnectionType()
+	if len(data) > selectorLimit || expected.Kind != kind.Kind || expected.ApiVersion != kind.ApiVersion {
+		return nil, errors.New("selector exceeds 64 KiB or belongs to a different connection type")
+	}
+	return &api.SourceSelector{SchemaVersion: selector.SchemaVersion(), ConfigJson: data}, nil
 }
 
 func validType(kind *ConnectionType) bool {
@@ -98,15 +97,19 @@ func (c *Client) checkConnection(resource *Resource, name string) error {
 	return nil
 }
 
-// CreateSourceConnection submits the complete provider spec once. Supply raw
-// UTF-8 JSON bytes, without base64 encoding or a protobuf Struct conversion.
-func (c *Client) CreateSourceConnection(ctx context.Context, kind *ConnectionType, name string, spec json.RawMessage) (*Resource, error) {
-	if !validType(kind) || strings.TrimSpace(name) == "" {
+// CreateSourceConnection infers the registered API version and kind from the concrete spec.
+func (c *Client) CreateSourceConnection(ctx context.Context, name string, input model.ConnectionSpec) (*Resource, error) {
+	if strings.TrimSpace(name) == "" {
 		return nil, ErrIdentity
 	}
-	if len(spec) > connectionLimit || !validJSON(spec) {
-		return nil, errors.New("expected a connection spec as a UTF-8 JSON object up to 256 KiB")
+	spec, err := model.Marshal(input)
+	if err != nil {
+		return nil, err
 	}
+	if len(spec) > connectionLimit {
+		return nil, errors.New("connection spec exceeds 256 KiB")
+	}
+	kind := input.ConnectionType()
 	obj, err := call(ctx, c.providers.CreateSourceConnection, &api.CreateSourceConnectionRequest{Namespace: c.namespace, Type: kind, Name: name, SpecJson: spec})
 	if err != nil {
 		return nil, err
@@ -198,7 +201,7 @@ func (c *Client) ProbeSourceConnection(ctx context.Context, kind *ConnectionType
 
 // BrowseConnectorSources reads one page. Use a nil parent to browse the root,
 // size 0–1000 and the previous page's opaque NextPageToken, or nil initially.
-func (c *Client) BrowseConnectorSources(ctx context.Context, kind *ConnectionType, resource *Resource, parent *SourceSelector, size uint32, token []byte) (*SourcePage, error) {
+func (c *Client) BrowseConnectorSources(ctx context.Context, kind *ConnectionType, resource *Resource, parent model.Selector, size uint32, token []byte) (*SourcePage, error) {
 	ref, err := c.connectionRef(kind, resource)
 	if err != nil {
 		return nil, err
@@ -208,7 +211,7 @@ func (c *Client) BrowseConnectorSources(ctx context.Context, kind *ConnectionTyp
 	}
 	req := &api.BrowseConnectorSourcesRequest{Namespace: c.namespace, Connection: ref, PageSize: size, PageToken: token}
 	if parent != nil {
-		req.Parent, err = parent.input()
+		req.Parent, err = selectorInput(kind, parent)
 		if err != nil {
 			return nil, err
 		}
@@ -217,31 +220,48 @@ func (c *Client) BrowseConnectorSources(ctx context.Context, kind *ConnectionTyp
 	if err != nil {
 		return nil, err
 	}
-	page := &SourcePage{ResponseJSON: data}
-	if err := json.Unmarshal(data, page); err != nil {
+	var raw struct {
+		Entries []struct {
+			SourceEntry
+			Input *struct {
+				SchemaVersion string `json:"schemaVersion"`
+				Config        []byte `json:"canonicalJson"`
+			} `json:"selector"`
+		} `json:"entries"`
+		NextPageToken []byte `json:"nextPageToken"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, errors.New("invalid connector source page")
 	}
+	page := &SourcePage{NextPageToken: raw.NextPageToken, ResponseJSON: data}
 	if len(token) > 0 && bytes.Equal(page.NextPageToken, token) {
 		return nil, ErrCursor
 	}
-	for _, entry := range page.Entries {
-		if entry.Selector != nil || entry.Selectable || (entry.CanBrowseChildren != nil && *entry.CanBrowseChildren) {
-			if _, err := entry.Selector.input(); err != nil {
+	for _, entry := range raw.Entries {
+		if input := entry.Input; input != nil {
+			if len(input.Config) > selectorLimit || !validJSON(input.Config) {
+				return nil, errors.New("invalid selector")
+			}
+			entry.Selector, err = model.DecodeSelector(kind, input.SchemaVersion, input.Config)
+			if err != nil {
 				return nil, err
 			}
+		} else if entry.Selectable || (entry.CanBrowseChildren != nil && *entry.CanBrowseChildren) {
+			return nil, errors.New("missing selector")
 		}
+		page.Entries = append(page.Entries, entry.SourceEntry)
 	}
 	return page, nil
 }
 
 // InspectConnectorSource inspects an advertised selector against the pinned
 // connection, preserving the connector's ProtoJSON and integer strings.
-func (c *Client) InspectConnectorSource(ctx context.Context, kind *ConnectionType, resource *Resource, selector *SourceSelector) (json.RawMessage, error) {
+func (c *Client) InspectConnectorSource(ctx context.Context, kind *ConnectionType, resource *Resource, selector model.Selector) (json.RawMessage, error) {
 	ref, err := c.connectionRef(kind, resource)
 	if err != nil {
 		return nil, err
 	}
-	input, err := selector.input()
+	input, err := selectorInput(kind, selector)
 	if err != nil {
 		return nil, err
 	}

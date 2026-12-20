@@ -9,37 +9,66 @@ import (
 	"connectrpc.com/connect"
 	sdk "github.com/prokrust-ai/prokrust-go"
 	api "github.com/prokrust-ai/prokrust-go/gen/prokrust/api/v1alpha1"
+	"github.com/prokrust-ai/prokrust-go/model"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestControlResourceRoutes(t *testing.T) {
-	spec := payload{"nested": payload{"retain": []any{"literal", nil, true}}}
-	for path, setup := range map[string]func(*sdk.Client, context.Context, payload) (*sdk.Resource, error){
-		"CatalogService/CreateArtifactStore":   (*sdk.Client).CreateArtifactStore,
-		"CatalogService/CreateBallistaCluster": (*sdk.Client).CreateBallistaCluster,
-		"CatalogService/CreateProkrustPolicy":  (*sdk.Client).CreateProkrustPolicy,
+	for path, create := range map[string]func(*sdk.Client) (*sdk.Resource, error){
+		"CatalogService/CreateArtifactStore": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateArtifactStore(t.Context(), specimen[model.ArtifactStoreSpec](t))
+		},
+		"CatalogService/CreateBallistaCluster": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateBallistaCluster(t.Context(), specimen[model.BallistaClusterSpec](t))
+		},
+		"CatalogService/CreateProkrustPolicy": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateProkrustPolicy(t.Context(), specimen[model.ProkrustPolicySpec](t))
+		},
+		"CatalogService/CreateTable": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateTable(t.Context(), "item", specimen[model.TableSpec](t))
+		},
+		"CatalogService/CreateGraph": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateGraph(t.Context(), "item", specimen[model.GraphSpec](t))
+		},
+		"CatalogService/CreatePredictionQuery": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreatePredictionQuery(t.Context(), "item", specimen[model.PredictionQuerySpec](t))
+		},
+		"CatalogService/CreateSnapshotPreparation": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateSnapshotPreparation(t.Context(), "item", specimen[model.SnapshotPreparationSpec](t))
+		},
+		"CatalogService/CreateTableSnapshot": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateTableSnapshot(t.Context(), "item", specimen[model.TableSnapshotSpec](t))
+		},
+		"CatalogService/CreateGraphSnapshot": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateGraphSnapshot(t.Context(), "item", specimen[model.GraphSnapshotSpec](t))
+		},
+		"CatalogService/CreateSnapshotBuild": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateSnapshotBuild(t.Context(), "item", specimen[model.SnapshotBuildSpec](t))
+		},
+		"TrainingService/CreateTrainingStudy": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateTrainingStudy(t.Context(), "item", specimen[model.TrainingStudySpec](t))
+		},
+		"PredictionService/CreateInferenceEndpoint": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.CreateInferenceEndpoint(t.Context(), "item", specimen[model.InferenceEndpointSpec](t))
+		},
+		"TrainingService/CreateTrainingRun": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.Training.Create(t.Context(), "item", specimen[model.TrainingRunSpec](t))
+		},
+		"PredictionService/CreatePredictionRun": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.Prediction.Create(t.Context(), "item", specimen[model.PredictionRunSpec](t))
+		},
 	} {
 		t.Run(path, func(t *testing.T) {
-			want := current()
-			want["name"] = "default"
-			c := scriptedClient(t, exchange{path, payload{"namespace": "team", "name": "default", "spec": spec}, want, 0})
-			if _, err := setup(c, t.Context(), spec); err != nil {
-				t.Fatal(err)
+			_, kind, _ := strings.Cut(path, "/Create")
+			name := "item"
+			switch kind {
+			case "ArtifactStore", "BallistaCluster", "ProkrustPolicy":
+				name = "default"
 			}
-		})
-	}
-	for path, create := range map[string]func(*sdk.Client, context.Context, string, payload) (*sdk.Resource, error){
-		"CatalogService/CreateTableSnapshot":        (*sdk.Client).CreateTableSnapshot,
-		"CatalogService/CreateGraphSnapshot":        (*sdk.Client).CreateGraphSnapshot,
-		"CatalogService/CreateSnapshotBuild":        (*sdk.Client).CreateSnapshotBuild,
-		"TrainingService/CreateTrainingStudy":       (*sdk.Client).CreateTrainingStudy,
-		"PredictionService/CreateInferenceEndpoint": (*sdk.Client).CreateInferenceEndpoint,
-	} {
-		t.Run(path, func(t *testing.T) {
 			want := current()
-			want["name"] = "item"
-			c := scriptedClient(t, exchange{path, payload{"namespace": "team", "name": "item", "spec": spec}, want, 0})
-			if _, err := create(c, t.Context(), "item", spec); err != nil {
+			want["name"] = name
+			c := scriptedClient(t, exchange{path, payload{"namespace": "team", "name": name, "spec": expectedSpec(t, kind+"Spec")}, want, 0})
+			if _, err := create(c); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -102,7 +131,7 @@ func TestControlPagesAndWriteFailure(t *testing.T) {
 	c := scriptedClient(t,
 		exchange{"CatalogService/ListGraphs", payload{"namespace": "team", "pageToken": "old"}, payload{"nextPageToken": "old"}, 0},
 		exchange{"TrainingService/ListModels", payload{"namespace": "team"}, payload{"resources": []any{foreign}}, 0},
-		exchange{"CatalogService/CreateTableSnapshot", payload{"namespace": "team", "name": "item", "spec": payload{}}, payload{"code": "unavailable"}, 503})
+		exchange{"CatalogService/CreateTableSnapshot", payload{"namespace": "team", "name": "item", "spec": expectedSpec(t, "TableSnapshotSpec")}, payload{"code": "unavailable"}, 503})
 	if _, err := c.ListGraphs(t.Context(), 0, "old"); !errors.Is(err, sdk.ErrCursor) {
 		t.Fatal(err)
 	}
@@ -112,7 +141,7 @@ func TestControlPagesAndWriteFailure(t *testing.T) {
 	if _, err := c.ListInferenceEndpoints(t.Context(), 501, ""); err == nil {
 		t.Error("accepted oversized page")
 	}
-	if _, err := c.CreateTableSnapshot(t.Context(), "item", payload{}); connect.CodeOf(err) != connect.CodeUnavailable {
+	if _, err := c.CreateTableSnapshot(t.Context(), "item", specimen[model.TableSnapshotSpec](t)); connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatal(err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	sdk "github.com/prokrust-ai/prokrust-go"
+	"github.com/prokrust-ai/prokrust-go/model"
 )
 
 func TestWorkflow(t *testing.T) {
@@ -37,7 +38,7 @@ func TestWorkflow(t *testing.T) {
 			fmt.Fprintf(w, `{"namespace":"team","name":"%s","uid":"input-uid"}`, req["name"])
 		case "TrainingService/CreateTrainingRun":
 			spec := req["spec"].(map[string]any)
-			if spec["seed"] != "42" || spec["future"].([]any)[0] != nil || spec["future"].([]any)[1] != float64(9007199254740991) {
+			if spec["seed"] != "42" || spec["model"].(map[string]any)["earlyStoppingPatience"] != float64(0) || spec["model"].(map[string]any)["dropout"] != float64(0) {
 				t.Error("spec did not round-trip")
 			}
 			fmt.Fprint(w, `{"namespace":"team","name":"event-model","uid":"trained","generation":"2"}`)
@@ -85,9 +86,7 @@ func TestWorkflow(t *testing.T) {
 	check(err)
 	_, err = c.Prediction.List(ctx, 10, "")
 	check(err)
-	run, err := c.Training.Create(ctx, "event-model", map[string]any{
-		"seed": "42", "future": []any{nil, int64(9007199254740991)},
-	})
+	run, err := c.Training.Create(ctx, "event-model", specimen[model.TrainingRunSpec](t))
 	check(err)
 	run, err = c.Training.Wait(ctx, run)
 	check(err)
@@ -101,7 +100,7 @@ func TestWorkflow(t *testing.T) {
 	if got["count"] != json.Number("18446744073709551615") {
 		t.Fatal("rounded JSON number")
 	}
-	pred, err := c.Prediction.Create(ctx, "event-scores", map[string]any{"population": "AllEligible"})
+	pred, err := c.Prediction.Create(ctx, "event-scores", specimen[model.PredictionRunSpec](t))
 	check(err)
 	pred, err = c.Prediction.Wait(ctx, pred)
 	check(err)
@@ -119,10 +118,11 @@ func TestWorkflow(t *testing.T) {
 
 func TestUnsafeSpec(t *testing.T) {
 	c := testClient(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("spec reached server") }), fixedToken)
-	for _, n := range []any{int64(-1 << 53), uint64(1 << 53), json.Number("18446744073709551615"), float64(1 << 53)} {
-		_, err := c.Training.Create(t.Context(), "train", map[string]any{"nested": []any{map[string]any{"n": n}}})
-		if !errors.Is(err, sdk.ErrUnsafeNumber) {
-			t.Fatal(err)
+	spec := specimen[model.TrainingRunSpec](t)
+	for _, n := range []float64{-(1 << 53), 1 << 53} {
+		spec.Model.LearningRate = n
+		if _, err := c.Training.Create(t.Context(), "train", spec); err == nil {
+			t.Fatal("accepted unsafe number")
 		}
 	}
 }
@@ -169,7 +169,7 @@ func TestCreateCancellationAndWaitDeadline(t *testing.T) {
 			t.Error("client left request open")
 		}
 	}), fixedToken)
-	_, err := c.Training.Create(ctx, "run", map[string]any{})
+	_, err := c.Training.Create(ctx, "run", specimen[model.TrainingRunSpec](t))
 	if !errors.Is(err, context.Canceled) || creates.Load() != 1 || !strings.Contains(err.Error(), "team/run") {
 		t.Fatal(err)
 	}

@@ -18,9 +18,14 @@ if [ "$(cat "$src/buf.commit")" != "$commit" ]; then
   exit 1
 fi
 buf generate "$src/proto" --output "$tmp"
+python3 -B scripts/generate_models.py "$tmp/model"
 if [ "${1:-}" = --check ]; then
+  for file in types.gen.go schemas.gen.json; do
+    diff -u "model/$file" "$tmp/model/$file"
+  done
   diff -ru gen "$tmp/gen"
 else
-  mkdir -p gen
+  mkdir -p gen model
+  cp -R "$tmp/model/." model/
   cp -R "$tmp/gen/." gen/
 fi

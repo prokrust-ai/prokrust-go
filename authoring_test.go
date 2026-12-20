@@ -14,13 +14,15 @@ import (
 
 	"connectrpc.com/connect"
 	sdk "github.com/prokrust-ai/prokrust-go"
+	"github.com/prokrust-ai/prokrust-go/model"
 )
 
 func TestConnectionPagingAndBytes(t *testing.T) {
 	ctx := t.Context()
-	kind := &sdk.ConnectionType{ApiVersion: "example.org/v7", Kind: "EventSource"}
-	spec := []byte(`{ "id":9007199254740993 }`)
-	config := base64.StdEncoding.EncodeToString(spec)
+	kind := model.SyntheticConnection()
+	spec := model.SyntheticConnectionSpec{Seed: 42, Partitions: 2, RowsPerPartition: 64}
+	config := base64.StdEncoding.EncodeToString([]byte(`{"dataset":"events"}`))
+	response := `{"nextPageToken":"AQI=","entries":[{"selectable":true,"selector":{"schemaVersion":"v1","canonicalJson":"` + config + `"}}]}`
 	token := []byte{0, 255, 1}
 	var reads atomic.Int32
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +37,7 @@ func TestConnectionPagingAndBytes(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch path.Base(r.URL.Path) {
 		case "CreateSourceConnection":
-			if body["specJson"] != config {
+			if body["specJson"] != base64.StdEncoding.EncodeToString([]byte(`{"partitions":2,"rowsPerPartition":64,"seed":42}`)) || body["type"].(map[string]any)["kind"] != kind.Kind {
 				t.Error("connection bytes changed")
 			}
 			fmt.Fprint(w, `{"name":"events","namespace":"team","uid":"uid"}`)
@@ -55,12 +57,12 @@ func TestConnectionPagingAndBytes(t *testing.T) {
 			if body["parent"].(map[string]any)["configJson"] != config || body["pageToken"] != base64.StdEncoding.EncodeToString(token) {
 				t.Error("changed selector or cursor")
 			}
-			json.NewEncoder(w).Encode(map[string][]byte{"responseJson": []byte(`{"nextPageToken":"AQI="}`)})
+			json.NewEncoder(w).Encode(map[string][]byte{"responseJson": []byte(response)})
 		default:
 			t.Errorf("unknown method %s", r.URL.Path)
 		}
 	}), fixedToken)
-	resource, err := c.CreateSourceConnection(ctx, kind, "events", spec)
+	resource, err := c.CreateSourceConnection(ctx, "events", spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,9 +76,9 @@ func TestConnectionPagingAndBytes(t *testing.T) {
 	if count != 1 || reads.Load() != 2 {
 		t.Fatal("missing connection page")
 	}
-	parent := &sdk.SourceSelector{SchemaVersion: "v7", ConfigJSON: spec}
+	parent := &model.SyntheticSelector{Dataset: "events"}
 	page, err := c.BrowseConnectorSources(ctx, kind, resource, parent, 1, token)
-	if err != nil || !bytes.Equal(page.NextPageToken, []byte{1, 2}) || string(page.ResponseJSON) != `{"nextPageToken":"AQI="}` {
+	if err != nil || !bytes.Equal(page.NextPageToken, []byte{1, 2}) || string(page.ResponseJSON) != response || len(page.Entries) != 1 || page.Entries[0].Selector.(*model.SyntheticSelector).Dataset != "events" {
 		t.Fatalf("bad source page: %v", err)
 	}
 }
@@ -84,15 +86,18 @@ func TestConnectionPagingAndBytes(t *testing.T) {
 func TestAuthoringFailsBeforeCredentials(t *testing.T) {
 	ctx := t.Context()
 	c := testClient(t, http.NotFoundHandler(), func(context.Context) (string, error) { t.Error("unexpected credential read"); return "", sdk.ErrToken })
-	kind := &sdk.ConnectionType{ApiVersion: "example.org/v7", Kind: "EventSource"}
+	kind := model.SyntheticConnection()
 	resource := &sdk.Resource{Namespace: "team", Name: "events", Uid: "uid"}
-	for _, bad := range [][]byte{nil, []byte("null"), []byte("[]"), {123, 34, 255, 34, 58, 49, 125}, bytes.Repeat([]byte(" "), 256*1024+1)} {
-		if _, err := c.CreateSourceConnection(ctx, kind, "events", bad); err == nil {
+	for _, bad := range []model.ConnectionSpec{nil, (*model.SyntheticConnectionSpec)(nil), model.SyntheticConnectionSpec{}, model.SyntheticConnectionSpec{Partitions: -1, RowsPerPartition: 1}} {
+		if _, err := c.CreateSourceConnection(ctx, "events", bad); err == nil {
 			t.Fatal("accepted invalid spec")
 		}
 	}
-	if _, err := c.CreateTable(ctx, "events", map[string]any{"n": 1 << 53}); !errors.Is(err, sdk.ErrUnsafeNumber) {
-		t.Fatal(err)
+	if _, err := c.CreateTable(ctx, "events", model.TableSpec{}); err == nil {
+		t.Fatal("accepted empty table")
+	}
+	if _, err := c.InspectConnectorSource(ctx, model.S3Connection(), resource, model.SyntheticSelector{Dataset: "events"}); err == nil {
+		t.Fatal("accepted mismatched selector")
 	}
 	if _, err := c.GetSourceConnection(ctx, nil, "events"); !errors.Is(err, sdk.ErrIdentity) {
 		t.Fatal(err)
@@ -114,7 +119,7 @@ func TestAuthoringFailsBeforeCredentials(t *testing.T) {
 }
 
 func TestAuthoringRejectsInvalidResponses(t *testing.T) {
-	kind := &sdk.ConnectionType{ApiVersion: "example.org/v7", Kind: "EventSource"}
+	kind := model.SyntheticConnection()
 	var calls atomic.Int32
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -140,10 +145,10 @@ func TestAuthoringRejectsInvalidResponses(t *testing.T) {
 	if _, err := c.GetSourceConnection(ctx, kind, "events"); !errors.Is(err, sdk.ErrIdentity) {
 		t.Fatal(err)
 	}
-	if _, err := c.CreateGraph(ctx, "graph", map[string]any{}); connect.CodeOf(err) != connect.CodePermissionDenied {
+	if _, err := c.CreateGraph(ctx, "graph", specimen[model.GraphSpec](t)); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Fatal(err)
 	}
-	if _, err := c.PreviewSnapshotPreparation(ctx, "snap", map[string]any{}); !errors.Is(err, sdk.ErrIdentity) {
+	if _, err := c.PreviewSnapshotPreparation(ctx, "snap", specimen[model.SnapshotPreparationSpec](t)); !errors.Is(err, sdk.ErrIdentity) {
 		t.Fatal(err)
 	}
 	if _, err := c.ProbeSourceConnection(ctx, kind, &sdk.Resource{Namespace: "team", Name: "events", Uid: "uid"}); err == nil {

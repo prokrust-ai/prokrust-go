@@ -11,6 +11,7 @@ import (
 	"time"
 
 	api "github.com/prokrust-ai/prokrust-go/gen/prokrust/api/v1alpha1"
+	"github.com/prokrust-ai/prokrust-go/model"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -30,14 +31,18 @@ type Runs struct {
 	pollInterval time.Duration
 }
 
-// Create submits the complete CRD spec once. On an uncertain outcome use Get to
-// reconcile the name and intended spec before attempting another write.
-func (r *Runs) Create(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+// Create submits one TrainingRun. Read by name before retrying an uncertain write.
+func (r *TrainingClient) Create(ctx context.Context, name string, spec model.TrainingRunSpec) (*Resource, error) {
+	return submit(ctx, r.create, r.namespace, name, spec, false)
+}
+
+// Create submits one PredictionRun against the selected model and snapshot.
+func (r *PredictionClient) Create(ctx context.Context, name string, spec model.PredictionRunSpec) (*Resource, error) {
 	return submit(ctx, r.create, r.namespace, name, spec, false)
 }
 
 // Only the advisory preview returns an unpersisted resource without a UID.
-func submit(ctx context.Context, method unary[api.CreateResourceRequest, Resource], namespace, name string, spec map[string]any, preview bool) (*Resource, error) {
+func submit(ctx context.Context, method unary[api.CreateResourceRequest, Resource], namespace, name string, spec model.Model, preview bool) (*Resource, error) {
 	if strings.TrimSpace(name) == "" {
 		return nil, ErrIdentity
 	}
@@ -57,13 +62,13 @@ func submit(ctx context.Context, method unary[api.CreateResourceRequest, Resourc
 	return resource, nil
 }
 
-func specObject(spec map[string]any) (*structpb.Struct, error) {
+func specObject(spec model.Model) (*structpb.Struct, error) {
 	if spec == nil {
 		return nil, errors.New("a CRD spec object is required")
 	}
 	// Normalize nested maps, slices and named numeric types before structpb
 	// converts their numbers to doubles. Never round very large JSON integers.
-	raw, err := json.Marshal(spec)
+	raw, err := model.Marshal(spec)
 	if err != nil {
 		return nil, fmt.Errorf("invalid spec: %w", err)
 	}
