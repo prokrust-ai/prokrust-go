@@ -3,13 +3,53 @@ on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: write
-  actions: read
-  pull-requests: read
-  id-token: write
+permissions: {}
 
 jobs:
   publish:
-    if: ${{ github.ref_protected && github.event.created && !github.event.deleted && !github.event.forced }}
-    uses: prokrust-ai/github-workflows/.github/workflows/publish.yml@150c92e7b0d1c0c8ec04d4ed5d79e69fdda2db2f
+    if: >-
+      github.repository == 'prokrust-ai/prokrust-go' &&
+      github.ref_protected && github.event.created && !github.event.deleted && !github.event.forced
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+      id-token: write
+    uses: prokrust-ai/github-workflows/.github/workflows/publish.yml@v1.2.0
+
+  verify-module:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Install the exact tag through the public module proxy
+        env:
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          module=github.com/prokrust-ai/prokrust-go
+          cd "$(mktemp -d)"
+          export GOMODCACHE="$PWD/modules"
+          go mod init example.org/consumer
+          for delay in 0 10 20 40 80 160; do
+            sleep "$delay"
+            if go list -m "$module@$GITHUB_REF_NAME"; then break; fi
+          done
+          go get "$module@$GITHUB_REF_NAME"
+          test "$(go list -m -f '{{.Version}}' "$module")" = "$GITHUB_REF_NAME"
+          go mod verify
+          cat > main.go <<'GO'
+          package main
+          import prokrust "github.com/prokrust-ai/prokrust-go"
+          func main() {
+              _ = prokrust.New
+              _ = prokrust.Config{KSAToken: prokrust.TokenFile("token")}
+          }
+          GO
+          go build -mod=readonly .

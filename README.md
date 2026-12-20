@@ -78,7 +78,11 @@ The shared workflow checks the merge and tags its second parent, the reviewed
 main commit. The first version is `v0.1.0-rc.1` or `v0.1.0`. Subsequent
 promotions follow the [shared version rules](https://github.com/prokrust-ai/github-workflows).
 
-The initial workflow pin tracks [control SDK support](https://github.com/prokrust-ai/github-workflows/pull/12).
-Before the first promotion, switch to the reviewed release of those workflows
-and complete release App and identity federation enrollment.
-The public Git tag also publishes the Go module.
+The protected Git tag publishes the module. After the GitHub Release,
+the [publish workflow](.github/workflows/publish.yml) installs that exact
+version through the public Go proxy, checks module integrity and compiles
+a clean consumer. It uses no registry token. If the proxy takes longer
+to index the version, rerun the failed verification job. Keep the original tag.
+
+Install a specific version by appending its tag, for example
+`go get github.com/prokrust-ai/prokrust-go@v0.1.0-rc.1` after the first candidate ships.
