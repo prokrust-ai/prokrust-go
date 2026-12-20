@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 export GOWORK=off
 ./scripts/generate.sh --check
 go mod tidy -diff
-unformatted=$(gofmt -l ./*.go examples)
+unformatted=$(gofmt -l ./*.go model examples)
 if [ -n "$unformatted" ]; then
   echo "Run gofmt on:" >&2
   echo "$unformatted" >&2

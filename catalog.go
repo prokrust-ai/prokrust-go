@@ -4,45 +4,46 @@ import (
 	"context"
 
 	api "github.com/prokrust-ai/prokrust-go/gen/prokrust/api/v1alpha1"
+	"github.com/prokrust-ai/prokrust-go/model"
 )
 
 // CreateArtifactStore submits the complete spec for the default ArtifactStore once.
-func (c *Client) CreateArtifactStore(ctx context.Context, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateArtifactStore(ctx context.Context, spec model.ArtifactStoreSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateArtifactStore, c.namespace, "default", spec, false)
 }
 
 // CreateBallistaCluster submits the complete spec for the default BallistaCluster once.
-func (c *Client) CreateBallistaCluster(ctx context.Context, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateBallistaCluster(ctx context.Context, spec model.BallistaClusterSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateBallistaCluster, c.namespace, "default", spec, false)
 }
 
 // CreateProkrustPolicy submits the complete spec for the default ProkrustPolicy once.
-func (c *Client) CreateProkrustPolicy(ctx context.Context, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateProkrustPolicy(ctx context.Context, spec model.ProkrustPolicySpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateProkrustPolicy, c.namespace, "default", spec, false)
 }
 
 // CreateTableSnapshot submits the complete spec for a TableSnapshot once.
-func (c *Client) CreateTableSnapshot(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateTableSnapshot(ctx context.Context, name string, spec model.TableSnapshotSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateTableSnapshot, c.namespace, name, spec, false)
 }
 
 // CreateGraphSnapshot submits the complete spec for a GraphSnapshot once.
-func (c *Client) CreateGraphSnapshot(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateGraphSnapshot(ctx context.Context, name string, spec model.GraphSnapshotSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateGraphSnapshot, c.namespace, name, spec, false)
 }
 
 // CreateSnapshotBuild submits the complete spec for a SnapshotBuild once.
-func (c *Client) CreateSnapshotBuild(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateSnapshotBuild(ctx context.Context, name string, spec model.SnapshotBuildSpec) (*Resource, error) {
 	return submit(ctx, c.catalog.CreateSnapshotBuild, c.namespace, name, spec, false)
 }
 
 // CreateTrainingStudy submits the complete spec for a TrainingStudy once.
-func (c *Client) CreateTrainingStudy(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateTrainingStudy(ctx context.Context, name string, spec model.TrainingStudySpec) (*Resource, error) {
 	return submit(ctx, c.Training.service.CreateTrainingStudy, c.namespace, name, spec, false)
 }
 
 // CreateInferenceEndpoint submits the complete spec for an InferenceEndpoint once.
-func (c *Client) CreateInferenceEndpoint(ctx context.Context, name string, spec map[string]any) (*Resource, error) {
+func (c *Client) CreateInferenceEndpoint(ctx context.Context, name string, spec model.InferenceEndpointSpec) (*Resource, error) {
 	return submit(ctx, c.Prediction.service.CreateInferenceEndpoint, c.namespace, name, spec, false)
 }
 

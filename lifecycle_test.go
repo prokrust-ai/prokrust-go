@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	sdk "github.com/prokrust-ai/prokrust-go"
+	"github.com/prokrust-ai/prokrust-go/model"
 )
 
 type payload = map[string]any
@@ -74,20 +75,32 @@ func scriptedClient(t *testing.T, expected ...exchange) *sdk.Client {
 }
 
 func TestLifecycleUpdates(t *testing.T) {
-	spec := payload{"nested": payload{"preserved": []any{"a", true, nil}}}
-	req := current()
-	req["spec"] = spec
-	for path, update := range map[string]func(*sdk.Client, context.Context, *sdk.Resource, payload) (*sdk.Resource, error){
-		"CatalogService/UpdateTable":                (*sdk.Client).UpdateTable,
-		"CatalogService/UpdateGraph":                (*sdk.Client).UpdateGraph,
-		"CatalogService/UpdatePredictionQuery":      (*sdk.Client).UpdatePredictionQuery,
-		"CatalogService/UpdateBallistaCluster":      (*sdk.Client).UpdateBallistaCluster,
-		"CatalogService/UpdateProkrustPolicy":       (*sdk.Client).UpdateProkrustPolicy,
-		"PredictionService/UpdateInferenceEndpoint": (*sdk.Client).UpdateInferenceEndpoint,
+	for path, update := range map[string]func(*sdk.Client) (*sdk.Resource, error){
+		"CatalogService/UpdateTable": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.UpdateTable(t.Context(), subject(), specimen[model.TableSpec](t))
+		},
+		"CatalogService/UpdateGraph": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.UpdateGraph(t.Context(), subject(), specimen[model.GraphSpec](t))
+		},
+		"CatalogService/UpdatePredictionQuery": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.UpdatePredictionQuery(t.Context(), subject(), specimen[model.PredictionQuerySpec](t))
+		},
+		"CatalogService/UpdateBallistaCluster": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.UpdateBallistaCluster(t.Context(), subject(), specimen[model.BallistaClusterSpec](t))
+		},
+		"CatalogService/UpdateProkrustPolicy": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.UpdateProkrustPolicy(t.Context(), subject(), specimen[model.ProkrustPolicySpec](t))
+		},
+		"PredictionService/UpdateInferenceEndpoint": func(c *sdk.Client) (*sdk.Resource, error) {
+			return c.UpdateInferenceEndpoint(t.Context(), subject(), specimen[model.InferenceEndpointSpec](t))
+		},
 	} {
 		t.Run(path, func(t *testing.T) {
+			_, kind, _ := strings.Cut(path, "/Update")
+			req := current()
+			req["spec"] = expectedSpec(t, kind+"Spec")
 			c := scriptedClient(t, exchange{path, req, changed(), 0})
-			got, err := update(c, t.Context(), subject(), spec)
+			got, err := update(c)
 			if err != nil || got.ResourceVersion != "reviewed/rv" {
 				t.Fatal(got, err)
 			}
@@ -187,14 +200,15 @@ func TestLifecycleRetries(t *testing.T) {
 		exchange{"CatalogService/RetrySnapshotPreparation", prep, changed(), 0})
 	r := subject()
 	r.ResourceVersion = ""
-	opts := sdk.SnapshotRetryOptions{Resources: resources, PlacementTemplate: "standard-cpu"}
+	overrides := model.RetryResources{Requests: map[string]string{"cpu": "2"}}
+	opts := sdk.SnapshotRetryOptions{Resources: &overrides, PlacementTemplate: "standard-cpu"}
 	if got, err := c.RetrySnapshot(t.Context(), "TableSnapshot", r, id, opts); err != nil || got.Uid != "build-uid" {
 		t.Fatal(got, err)
 	}
 	if _, err := c.RetrySnapshot(t.Context(), "TableSnapshot", r, id, opts); !errors.Is(err, sdk.ErrIdentity) {
 		t.Fatal(err)
 	}
-	cmd := sdk.PreparationRetry{CommandID: id, Sequence: 2, FailedBuildRefs: []*sdk.BuildAttemptReference{{Name: "build-1", Uid: "build-uid", Ordinal: 1}}, ResourceOverrides: map[string]payload{"$graph": resources}}
+	cmd := sdk.PreparationRetry{CommandID: id, Sequence: 2, FailedBuildRefs: []*sdk.BuildAttemptReference{{Name: "build-1", Uid: "build-uid", Ordinal: 1}}, ResourceOverrides: map[string]model.RetryResources{"$graph": overrides}}
 	if _, err := c.RetrySnapshotPreparation(t.Context(), subject(), cmd); err != nil {
 		t.Fatal(err)
 	}
@@ -221,11 +235,11 @@ func TestLifecyclePreconditions(t *testing.T) {
 			t.Fatal(key, err)
 		}
 	}
-	if _, err := c.UpdateTable(t.Context(), subject(), nil); err == nil {
-		t.Fatal("nil spec")
+	if _, err := c.UpdateTable(t.Context(), subject(), model.TableSpec{}); err == nil {
+		t.Fatal("empty table")
 	}
-	if _, err := c.UpdateGraph(t.Context(), subject(), payload{"huge": 1 << 54}); !errors.Is(err, sdk.ErrUnsafeNumber) {
-		t.Fatal(err)
+	if _, err := c.UpdateGraph(t.Context(), subject(), model.GraphSpec{}); err == nil {
+		t.Fatal("empty graph")
 	}
 	for _, title := range []string{"a\nb", strings.Repeat("x", 121)} {
 		if _, err := c.SetResourceTitle(t.Context(), "Table", subject(), title); err == nil {
