@@ -2,8 +2,13 @@
 
 Run training and batch prediction against a Prokrust installation. The Go client uses Connect over HTTPS and scopes each request to one workspace. Requires Go 1.26 or newer.
 
+## Install
+
+From your application's Go module, pin the release candidate and check the selected version.
+
 ```sh
-go get github.com/prokrust-ai/prokrust-go
+go get github.com/prokrust-ai/prokrust-go@v0.1.0-rc.2
+go list -m github.com/prokrust-ai/prokrust-go
 ```
 
 ## Read workspace tables
@@ -83,6 +88,3 @@ the [publish workflow](.github/workflows/publish.yml) installs that exact
 version through the public Go proxy, checks module integrity and compiles
 a clean consumer. It uses no registry token. If the proxy takes longer
 to index the version, rerun the failed verification job. Keep the original tag.
-
-Install a specific version by appending its tag, for example
-`go get github.com/prokrust-ai/prokrust-go@v0.1.0-rc.1` after the first candidate ships.
