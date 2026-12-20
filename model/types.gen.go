@@ -2,6 +2,36 @@
 
 package model
 
+type AdlsConnectionAuthMode string
+
+const (
+	AdlsConnectionAuthModeFederation   AdlsConnectionAuthMode = "federation"
+	AdlsConnectionAuthModeClientSecret AdlsConnectionAuthMode = "clientSecret"
+)
+
+type AdlsConnectionCredentialsSecretRef struct {
+	Name string `json:"name"`
+}
+
+type PlacementTemplateRef struct {
+	Name string `json:"name"`
+}
+
+type AdlsConnectionSpec struct {
+	AccountName          string                              `json:"accountName"`
+	AuthMode             AdlsConnectionAuthMode              `json:"authMode"`
+	ClientID             string                              `json:"clientId"`
+	CredentialsSecretRef *AdlsConnectionCredentialsSecretRef `json:"credentialsSecretRef,omitzero"`
+	FileSystem           string                              `json:"fileSystem"`
+	Files                []string                            `json:"files"`
+	PlacementTemplateRef *PlacementTemplateRef               `json:"placementTemplateRef,omitzero"`
+	TenantID             string                              `json:"tenantId"`
+}
+
+type AdlsSelector struct {
+	Path string `json:"path"`
+}
+
 // ArtifactStoreBallistaAuthBackend. Specifies which credential block Ballista uses. Match storage.backend and supply only its corresponding block.
 type ArtifactStoreBallistaAuthBackend string
 
@@ -86,12 +116,6 @@ type ArtifactStoreBallistaAuth struct {
 	Gcs *ArtifactStoreBallistaAuthGcs `json:"gcs,omitzero"`
 	// Selects how the Ballista authenticates to S3. Choose a Secret or a workload identity that the storage policy permits.
 	S3 *ArtifactStoreBallistaAuthS3 `json:"s3,omitzero"`
-}
-
-// PlacementTemplateRef. Selects an approved artifactStoreProbe template for Pods that check the store. Use it when access to storage requires a specific node pool.
-type PlacementTemplateRef struct {
-	// Name of a template in spec.execution.placementTemplates of the workspace ProkrustPolicy. Its allowedRoles must include the requesting Pod role.
-	Name string `json:"name"`
 }
 
 // ResourceRequirements. Sets Kubernetes resource requests and limits for the artifact access probe. This setting takes precedence over the selected backend’s probe settings.
@@ -369,6 +393,42 @@ type BigQuerySelector struct {
 	Table   *string              `json:"table,omitzero"`
 }
 
+type DatabricksConnectionAuthMode string
+
+const (
+	DatabricksConnectionAuthModeFederation DatabricksConnectionAuthMode = "federation"
+	DatabricksConnectionAuthModeToken      DatabricksConnectionAuthMode = "token"
+	DatabricksConnectionAuthModeOauthM2M   DatabricksConnectionAuthMode = "oauthM2M"
+)
+
+type DatabricksConnectionCredentialsSecretRef struct {
+	Name string `json:"name"`
+}
+
+type DatabricksConnectionSpec struct {
+	AuthMode             DatabricksConnectionAuthMode              `json:"authMode"`
+	Catalog              string                                    `json:"catalog"`
+	CredentialsSecretRef *DatabricksConnectionCredentialsSecretRef `json:"credentialsSecretRef,omitzero"`
+	PlacementTemplateRef *PlacementTemplateRef                     `json:"placementTemplateRef,omitzero"`
+	Principal            string                                    `json:"principal"`
+	Schemas              []string                                  `json:"schemas"`
+	WarehouseID          string                                    `json:"warehouseId"`
+	WorkspaceHost        string                                    `json:"workspaceHost"`
+}
+
+type DatabricksSelectorKind string
+
+const (
+	DatabricksSelectorKindSchema DatabricksSelectorKind = "schema"
+	DatabricksSelectorKindTable  DatabricksSelectorKind = "table"
+)
+
+type DatabricksSelector struct {
+	Kind   DatabricksSelectorKind `json:"kind"`
+	Schema string                 `json:"schema"`
+	Table  *string                `json:"table,omitzero"`
+}
+
 type GCSConnectionAuthMode string
 
 const (
@@ -400,6 +460,29 @@ const (
 type GCSSelector struct {
 	Kind GCSSelectorKind `json:"kind"`
 	Path string          `json:"path"`
+}
+
+type GitHubConnectionCredentialsSecretRef struct {
+	Name string `json:"name"`
+}
+
+type GitHubConnectionFile struct {
+	Bytes  int64  `json:"bytes"`
+	Path   string `json:"path"`
+	Sha256 string `json:"sha256"`
+}
+
+type GitHubConnectionSpec struct {
+	Commit               string                                `json:"commit"`
+	CredentialsSecretRef *GitHubConnectionCredentialsSecretRef `json:"credentialsSecretRef,omitzero"`
+	Files                []GitHubConnectionFile                `json:"files"`
+	Host                 *string                               `json:"host,omitzero"`
+	PlacementTemplateRef *PlacementTemplateRef                 `json:"placementTemplateRef,omitzero"`
+	Repository           string                                `json:"repository"`
+}
+
+type GitHubSelector struct {
+	Path string `json:"path"`
 }
 
 // GraphSnapshotDataGraphRef. Pins the Graph resource and revision used to resolve table aliases and relations.
@@ -778,6 +861,41 @@ type PaimonSelector struct {
 	SnapshotID *string `json:"snapshotId,omitzero"`
 	Table      *string `json:"table,omitzero"`
 	Tag        *string `json:"tag,omitzero"`
+}
+
+type PostgresConnectionAuthMode string
+
+const (
+	PostgresConnectionAuthModePassword          PostgresConnectionAuthMode = "password"
+	PostgresConnectionAuthModeClientCertificate PostgresConnectionAuthMode = "clientCertificate"
+)
+
+type PostgresConnectionCredentialsSecretRef struct {
+	Name string `json:"name"`
+}
+
+type PostgresConnectionSpec struct {
+	AuthMode             PostgresConnectionAuthMode             `json:"authMode"`
+	CredentialsSecretRef PostgresConnectionCredentialsSecretRef `json:"credentialsSecretRef"`
+	Database             string                                 `json:"database"`
+	Host                 string                                 `json:"host"`
+	PlacementTemplateRef *PlacementTemplateRef                  `json:"placementTemplateRef,omitzero"`
+	Port                 int64                                  `json:"port"`
+	Role                 string                                 `json:"role"`
+	Schemas              []string                               `json:"schemas"`
+}
+
+type PostgresSelectorKind string
+
+const (
+	PostgresSelectorKindSchema PostgresSelectorKind = "schema"
+	PostgresSelectorKindTable  PostgresSelectorKind = "table"
+)
+
+type PostgresSelector struct {
+	Kind   PostgresSelectorKind `json:"kind"`
+	Schema string               `json:"schema"`
+	Table  *string              `json:"table,omitzero"`
 }
 
 // PredictionQueryGraphRef. Select the graph that supplies the tables and relations available to the query.
@@ -2038,6 +2156,46 @@ type ProkrustPolicySpec struct {
 	Execution ProkrustPolicyExecution `json:"execution"`
 }
 
+type RedshiftConnectionAuthMode string
+
+const (
+	RedshiftConnectionAuthModeIam            RedshiftConnectionAuthMode = "iam"
+	RedshiftConnectionAuthModeSecretsManager RedshiftConnectionAuthMode = "secretsManager"
+)
+
+type RedshiftConnectionTargetType string
+
+const (
+	RedshiftConnectionTargetTypeCluster   RedshiftConnectionTargetType = "cluster"
+	RedshiftConnectionTargetTypeWorkgroup RedshiftConnectionTargetType = "workgroup"
+)
+
+type RedshiftConnectionSpec struct {
+	AuthMode             RedshiftConnectionAuthMode   `json:"authMode"`
+	Database             string                       `json:"database"`
+	ExpectedUser         string                       `json:"expectedUser"`
+	PlacementTemplateRef *PlacementTemplateRef        `json:"placementTemplateRef,omitzero"`
+	Region               string                       `json:"region"`
+	RoleARN              string                       `json:"roleArn"`
+	Schemas              []string                     `json:"schemas"`
+	SecretARN            *string                      `json:"secretArn,omitzero"`
+	TargetName           string                       `json:"targetName"`
+	TargetType           RedshiftConnectionTargetType `json:"targetType"`
+}
+
+type RedshiftSelectorKind string
+
+const (
+	RedshiftSelectorKindSchema RedshiftSelectorKind = "schema"
+	RedshiftSelectorKindTable  RedshiftSelectorKind = "table"
+)
+
+type RedshiftSelector struct {
+	Kind   RedshiftSelectorKind `json:"kind"`
+	Schema string               `json:"schema"`
+	Table  *string              `json:"table,omitzero"`
+}
+
 type S3ConnectionCredentialsSecretRef struct {
 	Name string `json:"name"`
 }
@@ -2242,6 +2400,42 @@ type SnapshotPreparationSpec struct {
 	GraphRef SnapshotPreparationGraphRef `json:"graphRef"`
 	// Choose how to obtain a snapshot for each graph table alias. Use an existing publication or request a new build for each alias.
 	Tables map[string]SnapshotPreparationTables `json:"tables"`
+}
+
+type SnowflakeConnectionAuthMode string
+
+const (
+	SnowflakeConnectionAuthModeFederation SnowflakeConnectionAuthMode = "federation"
+	SnowflakeConnectionAuthModeToken      SnowflakeConnectionAuthMode = "token"
+)
+
+type SnowflakeConnectionCredentialsSecretRef struct {
+	Name string `json:"name"`
+}
+
+type SnowflakeConnectionSpec struct {
+	AccountHost          string                                   `json:"accountHost"`
+	AuthMode             SnowflakeConnectionAuthMode              `json:"authMode"`
+	CredentialsSecretRef *SnowflakeConnectionCredentialsSecretRef `json:"credentialsSecretRef,omitzero"`
+	Database             string                                   `json:"database"`
+	ExpectedUser         string                                   `json:"expectedUser"`
+	PlacementTemplateRef *PlacementTemplateRef                    `json:"placementTemplateRef,omitzero"`
+	Role                 string                                   `json:"role"`
+	Schemas              []string                                 `json:"schemas"`
+	Warehouse            string                                   `json:"warehouse"`
+}
+
+type SnowflakeSelectorKind string
+
+const (
+	SnowflakeSelectorKindSchema SnowflakeSelectorKind = "schema"
+	SnowflakeSelectorKindTable  SnowflakeSelectorKind = "table"
+)
+
+type SnowflakeSelector struct {
+	Kind   SnowflakeSelectorKind `json:"kind"`
+	Schema string                `json:"schema"`
+	Table  *string               `json:"table,omitzero"`
 }
 
 type SyntheticConnectionSpec struct {
@@ -3089,67 +3283,103 @@ type RetryResources struct {
 	Requests map[string]string `json:"requests,omitzero"`
 }
 
-func (ArtifactStoreSpec) modelName() string       { return "ArtifactStoreSpec" }
-func (ArtifactStoreSpec) resourceSpec()           {}
-func (BallistaClusterSpec) modelName() string     { return "BallistaClusterSpec" }
-func (BallistaClusterSpec) resourceSpec()         {}
-func (BigQueryConnectionSpec) modelName() string  { return "BigQueryConnectionSpec" }
-func (BigQueryConnectionSpec) resourceSpec()      {}
-func (BigQuerySelector) modelName() string        { return "BigQuerySelector" }
-func (GCSConnectionSpec) modelName() string       { return "GCSConnectionSpec" }
-func (GCSConnectionSpec) resourceSpec()           {}
-func (GCSSelector) modelName() string             { return "GCSSelector" }
-func (GraphSnapshotSpec) modelName() string       { return "GraphSnapshotSpec" }
-func (GraphSnapshotSpec) resourceSpec()           {}
-func (GraphSpec) modelName() string               { return "GraphSpec" }
-func (GraphSpec) resourceSpec()                   {}
-func (IcebergConnectionSpec) modelName() string   { return "IcebergConnectionSpec" }
-func (IcebergConnectionSpec) resourceSpec()       {}
-func (IcebergSelector) modelName() string         { return "IcebergSelector" }
-func (InferenceEndpointSpec) modelName() string   { return "InferenceEndpointSpec" }
-func (InferenceEndpointSpec) resourceSpec()       {}
-func (ModelSpec) modelName() string               { return "ModelSpec" }
-func (ModelSpec) resourceSpec()                   {}
-func (PaimonConnectionSpec) modelName() string    { return "PaimonConnectionSpec" }
-func (PaimonConnectionSpec) resourceSpec()        {}
-func (PaimonSelector) modelName() string          { return "PaimonSelector" }
-func (PredictionQuerySpec) modelName() string     { return "PredictionQuerySpec" }
-func (PredictionQuerySpec) resourceSpec()         {}
-func (PredictionRunSpec) modelName() string       { return "PredictionRunSpec" }
-func (PredictionRunSpec) resourceSpec()           {}
-func (ProkrustPolicySpec) modelName() string      { return "ProkrustPolicySpec" }
-func (ProkrustPolicySpec) resourceSpec()          {}
-func (S3ConnectionSpec) modelName() string        { return "S3ConnectionSpec" }
-func (S3ConnectionSpec) resourceSpec()            {}
-func (S3Selector) modelName() string              { return "S3Selector" }
-func (SnapshotBuildSpec) modelName() string       { return "SnapshotBuildSpec" }
-func (SnapshotBuildSpec) resourceSpec()           {}
-func (SnapshotPreparationSpec) modelName() string { return "SnapshotPreparationSpec" }
-func (SnapshotPreparationSpec) resourceSpec()     {}
-func (SyntheticConnectionSpec) modelName() string { return "SyntheticConnectionSpec" }
-func (SyntheticConnectionSpec) resourceSpec()     {}
-func (SyntheticSelector) modelName() string       { return "SyntheticSelector" }
-func (TableSnapshotSpec) modelName() string       { return "TableSnapshotSpec" }
-func (TableSnapshotSpec) resourceSpec()           {}
-func (TableSpec) modelName() string               { return "TableSpec" }
-func (TableSpec) resourceSpec()                   {}
-func (TrainingRunSpec) modelName() string         { return "TrainingRunSpec" }
-func (TrainingRunSpec) resourceSpec()             {}
-func (TrainingStudySpec) modelName() string       { return "TrainingStudySpec" }
-func (TrainingStudySpec) resourceSpec()           {}
-func (RetryResources) modelName() string          { return "RetryResources" }
+func (AdlsConnectionSpec) modelName() string       { return "AdlsConnectionSpec" }
+func (AdlsConnectionSpec) resourceSpec()           {}
+func (AdlsSelector) modelName() string             { return "AdlsSelector" }
+func (ArtifactStoreSpec) modelName() string        { return "ArtifactStoreSpec" }
+func (ArtifactStoreSpec) resourceSpec()            {}
+func (BallistaClusterSpec) modelName() string      { return "BallistaClusterSpec" }
+func (BallistaClusterSpec) resourceSpec()          {}
+func (BigQueryConnectionSpec) modelName() string   { return "BigQueryConnectionSpec" }
+func (BigQueryConnectionSpec) resourceSpec()       {}
+func (BigQuerySelector) modelName() string         { return "BigQuerySelector" }
+func (DatabricksConnectionSpec) modelName() string { return "DatabricksConnectionSpec" }
+func (DatabricksConnectionSpec) resourceSpec()     {}
+func (DatabricksSelector) modelName() string       { return "DatabricksSelector" }
+func (GCSConnectionSpec) modelName() string        { return "GCSConnectionSpec" }
+func (GCSConnectionSpec) resourceSpec()            {}
+func (GCSSelector) modelName() string              { return "GCSSelector" }
+func (GitHubConnectionSpec) modelName() string     { return "GitHubConnectionSpec" }
+func (GitHubConnectionSpec) resourceSpec()         {}
+func (GitHubSelector) modelName() string           { return "GitHubSelector" }
+func (GraphSnapshotSpec) modelName() string        { return "GraphSnapshotSpec" }
+func (GraphSnapshotSpec) resourceSpec()            {}
+func (GraphSpec) modelName() string                { return "GraphSpec" }
+func (GraphSpec) resourceSpec()                    {}
+func (IcebergConnectionSpec) modelName() string    { return "IcebergConnectionSpec" }
+func (IcebergConnectionSpec) resourceSpec()        {}
+func (IcebergSelector) modelName() string          { return "IcebergSelector" }
+func (InferenceEndpointSpec) modelName() string    { return "InferenceEndpointSpec" }
+func (InferenceEndpointSpec) resourceSpec()        {}
+func (ModelSpec) modelName() string                { return "ModelSpec" }
+func (ModelSpec) resourceSpec()                    {}
+func (PaimonConnectionSpec) modelName() string     { return "PaimonConnectionSpec" }
+func (PaimonConnectionSpec) resourceSpec()         {}
+func (PaimonSelector) modelName() string           { return "PaimonSelector" }
+func (PostgresConnectionSpec) modelName() string   { return "PostgresConnectionSpec" }
+func (PostgresConnectionSpec) resourceSpec()       {}
+func (PostgresSelector) modelName() string         { return "PostgresSelector" }
+func (PredictionQuerySpec) modelName() string      { return "PredictionQuerySpec" }
+func (PredictionQuerySpec) resourceSpec()          {}
+func (PredictionRunSpec) modelName() string        { return "PredictionRunSpec" }
+func (PredictionRunSpec) resourceSpec()            {}
+func (ProkrustPolicySpec) modelName() string       { return "ProkrustPolicySpec" }
+func (ProkrustPolicySpec) resourceSpec()           {}
+func (RedshiftConnectionSpec) modelName() string   { return "RedshiftConnectionSpec" }
+func (RedshiftConnectionSpec) resourceSpec()       {}
+func (RedshiftSelector) modelName() string         { return "RedshiftSelector" }
+func (S3ConnectionSpec) modelName() string         { return "S3ConnectionSpec" }
+func (S3ConnectionSpec) resourceSpec()             {}
+func (S3Selector) modelName() string               { return "S3Selector" }
+func (SnapshotBuildSpec) modelName() string        { return "SnapshotBuildSpec" }
+func (SnapshotBuildSpec) resourceSpec()            {}
+func (SnapshotPreparationSpec) modelName() string  { return "SnapshotPreparationSpec" }
+func (SnapshotPreparationSpec) resourceSpec()      {}
+func (SnowflakeConnectionSpec) modelName() string  { return "SnowflakeConnectionSpec" }
+func (SnowflakeConnectionSpec) resourceSpec()      {}
+func (SnowflakeSelector) modelName() string        { return "SnowflakeSelector" }
+func (SyntheticConnectionSpec) modelName() string  { return "SyntheticConnectionSpec" }
+func (SyntheticConnectionSpec) resourceSpec()      {}
+func (SyntheticSelector) modelName() string        { return "SyntheticSelector" }
+func (TableSnapshotSpec) modelName() string        { return "TableSnapshotSpec" }
+func (TableSnapshotSpec) resourceSpec()            {}
+func (TableSpec) modelName() string                { return "TableSpec" }
+func (TableSpec) resourceSpec()                    {}
+func (TrainingRunSpec) modelName() string          { return "TrainingRunSpec" }
+func (TrainingRunSpec) resourceSpec()              {}
+func (TrainingStudySpec) modelName() string        { return "TrainingStudySpec" }
+func (TrainingStudySpec) resourceSpec()            {}
+func (RetryResources) modelName() string           { return "RetryResources" }
+func AdlsConnection() *ConnectionType {
+	return &ConnectionType{ApiVersion: "azure.sources.prokrust.ai/v1beta1", Kind: "AdlsConnection"}
+}
+func (AdlsConnectionSpec) ConnectionType() *ConnectionType { return AdlsConnection() }
+func (AdlsSelector) ConnectionType() *ConnectionType       { return AdlsConnection() }
+func (AdlsSelector) SchemaVersion() string                 { return "v1" }
 func BigQueryConnection() *ConnectionType {
 	return &ConnectionType{ApiVersion: "google.sources.prokrust.ai/v1beta1", Kind: "BigQueryConnection"}
 }
 func (BigQueryConnectionSpec) ConnectionType() *ConnectionType { return BigQueryConnection() }
 func (BigQuerySelector) ConnectionType() *ConnectionType       { return BigQueryConnection() }
 func (BigQuerySelector) SchemaVersion() string                 { return "v1" }
+func DatabricksConnection() *ConnectionType {
+	return &ConnectionType{ApiVersion: "sources.prokrust.ai/v1beta1", Kind: "DatabricksConnection"}
+}
+func (DatabricksConnectionSpec) ConnectionType() *ConnectionType { return DatabricksConnection() }
+func (DatabricksSelector) ConnectionType() *ConnectionType       { return DatabricksConnection() }
+func (DatabricksSelector) SchemaVersion() string                 { return "v1" }
 func GCSConnection() *ConnectionType {
 	return &ConnectionType{ApiVersion: "google.sources.prokrust.ai/v1beta1", Kind: "GCSConnection"}
 }
 func (GCSConnectionSpec) ConnectionType() *ConnectionType { return GCSConnection() }
 func (GCSSelector) ConnectionType() *ConnectionType       { return GCSConnection() }
 func (GCSSelector) SchemaVersion() string                 { return "v1" }
+func GitHubConnection() *ConnectionType {
+	return &ConnectionType{ApiVersion: "sources.prokrust.ai/v1beta1", Kind: "GitHubConnection"}
+}
+func (GitHubConnectionSpec) ConnectionType() *ConnectionType { return GitHubConnection() }
+func (GitHubSelector) ConnectionType() *ConnectionType       { return GitHubConnection() }
+func (GitHubSelector) SchemaVersion() string                 { return "v1" }
 func IcebergConnection() *ConnectionType {
 	return &ConnectionType{ApiVersion: "apache.sources.prokrust.ai/v1beta1", Kind: "IcebergConnection"}
 }
@@ -3162,12 +3392,30 @@ func PaimonConnection() *ConnectionType {
 func (PaimonConnectionSpec) ConnectionType() *ConnectionType { return PaimonConnection() }
 func (PaimonSelector) ConnectionType() *ConnectionType       { return PaimonConnection() }
 func (PaimonSelector) SchemaVersion() string                 { return "v1" }
+func PostgresConnection() *ConnectionType {
+	return &ConnectionType{ApiVersion: "sources.prokrust.ai/v1beta1", Kind: "PostgresConnection"}
+}
+func (PostgresConnectionSpec) ConnectionType() *ConnectionType { return PostgresConnection() }
+func (PostgresSelector) ConnectionType() *ConnectionType       { return PostgresConnection() }
+func (PostgresSelector) SchemaVersion() string                 { return "v1" }
+func RedshiftConnection() *ConnectionType {
+	return &ConnectionType{ApiVersion: "aws.sources.prokrust.ai/v1beta1", Kind: "RedshiftConnection"}
+}
+func (RedshiftConnectionSpec) ConnectionType() *ConnectionType { return RedshiftConnection() }
+func (RedshiftSelector) ConnectionType() *ConnectionType       { return RedshiftConnection() }
+func (RedshiftSelector) SchemaVersion() string                 { return "v1" }
 func S3Connection() *ConnectionType {
 	return &ConnectionType{ApiVersion: "aws.sources.prokrust.ai/v1beta1", Kind: "S3Connection"}
 }
 func (S3ConnectionSpec) ConnectionType() *ConnectionType { return S3Connection() }
 func (S3Selector) ConnectionType() *ConnectionType       { return S3Connection() }
 func (S3Selector) SchemaVersion() string                 { return "v1" }
+func SnowflakeConnection() *ConnectionType {
+	return &ConnectionType{ApiVersion: "sources.prokrust.ai/v1beta1", Kind: "SnowflakeConnection"}
+}
+func (SnowflakeConnectionSpec) ConnectionType() *ConnectionType { return SnowflakeConnection() }
+func (SnowflakeSelector) ConnectionType() *ConnectionType       { return SnowflakeConnection() }
+func (SnowflakeSelector) SchemaVersion() string                 { return "v1" }
 func SyntheticConnection() *ConnectionType {
 	return &ConnectionType{ApiVersion: "sources.prokrust.ai/v1beta1", Kind: "SyntheticConnection"}
 }
@@ -3176,16 +3424,28 @@ func (SyntheticSelector) ConnectionType() *ConnectionType       { return Synthet
 func (SyntheticSelector) SchemaVersion() string                 { return "v1" }
 func newSelector(kind string) Selector {
 	switch kind {
+	case "AdlsConnection":
+		return &AdlsSelector{}
 	case "BigQueryConnection":
 		return &BigQuerySelector{}
+	case "DatabricksConnection":
+		return &DatabricksSelector{}
 	case "GCSConnection":
 		return &GCSSelector{}
+	case "GitHubConnection":
+		return &GitHubSelector{}
 	case "IcebergConnection":
 		return &IcebergSelector{}
 	case "PaimonConnection":
 		return &PaimonSelector{}
+	case "PostgresConnection":
+		return &PostgresSelector{}
+	case "RedshiftConnection":
+		return &RedshiftSelector{}
 	case "S3Connection":
 		return &S3Selector{}
+	case "SnowflakeConnection":
+		return &SnowflakeSelector{}
 	case "SyntheticConnection":
 		return &SyntheticSelector{}
 	}
